@@ -1,0 +1,10 @@
+**/bin
+**/obj
+**/node_modules
+**/*.db*
+aplikacija/android
+testovi
+slike
+*.apk
+**/google-services.json
+**/*firebase-adminsdk*.json

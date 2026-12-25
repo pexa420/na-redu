@@ -1,0 +1,12 @@
+bin/
+obj/
+node_modules/
+*.db
+*.db-shm
+*.db-wal
+*.apk
+.env
+aplikacija/www/lib/
+# Ključevi za Firebase nikad ne idu na GitHub
+google-services.json
+*firebase-adminsdk*.json

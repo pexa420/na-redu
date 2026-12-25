@@ -1,0 +1,17 @@
+# Render Blueprint: besplatan server. Tajne se unose u Render-ovom panelu, ne ovde.
+services:
+  - type: web
+    name: na-redu
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /znak.svg
+    envVars:
+      - key: PORT
+        value: 8080
+      - key: DEMO
+        value: 1
+      - key: DATABASE_URL
+        sync: false
+      - key: FIREBASE_KLJUC
+        sync: false

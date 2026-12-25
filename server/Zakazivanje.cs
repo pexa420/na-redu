@@ -1,0 +1,210 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace NaRedu;
+
+/// <summary>Greška koju korisnik treba da pročita. Server je vraća sa datim HTTP kodom.</summary>
+public class Odbijeno(int kod, string poruka) : Exception(poruka)
+{
+    public int Kod => kod;
+}
+
+/// <summary>Sva pravila o terminima na jednom mestu.</summary>
+public class Zakazivanje(Baza baza, Salon salon, TimeProvider sat, IPush push)
+{
+    const string Zauzet = "Taj termin je upravo zauzet. Izaberi drugi.";
+
+    /// <summary>Slobodni počeci po danima. Kad se termin pomera, njegovo sadašnje mesto računa se kao slobodno.</summary>
+    public async Task<Dictionary<DateOnly, List<int>>> Slobodno(Frizer frizer, int trajanje, int? pomeraSe = null)
+    {
+        var (danas, sada) = Vreme.Sada(sat);
+        var kraj = danas.AddDays(salon.DanaUnapred);
+        var zauzeto = (await baza.Zauzeto
+                .Where(z => z.FrizerId == frizer.Id && z.Dan >= danas && z.Dan <= kraj)
+                .Where(z => pomeraSe == null || z.TerminId != pomeraSe || z.TerminId == null)
+                .Select(z => new { z.Dan, z.Minut }).ToListAsync())
+            .Select(z => (z.Dan, z.Minut)).ToHashSet();
+
+        var rezultat = new Dictionary<DateOnly, List<int>>();
+        for (var dan = danas; dan <= kraj; dan = dan.AddDays(1))
+        {
+            var slobodni = new List<int>();
+            if (frizer.Smena(dan) is var (od, doKad))
+                for (var m = od; m + trajanje <= doKad; m += Vreme.Korak)
+                    if ((dan > danas || m > sada) && Koraci(m, trajanje).All(k => !zauzeto.Contains((dan, k))))
+                        slobodni.Add(m);
+            rezultat[dan] = slobodni;
+        }
+        return rezultat;
+    }
+
+    public async Task<Termin> Zakazi(int klijentId, Frizer frizer, Usluga usluga, DateOnly dan, int minut)
+    {
+        Proveri(frizer, usluga.Trajanje, dan, minut);
+        var (danas, sada) = Vreme.Sada(sat);
+        var aktivnih = await baza.Termini.CountAsync(t => t.KlijentId == klijentId && t.Status == Status.Zakazan
+            && (t.Dan > danas || (t.Dan == danas && t.Minut > sada)));
+        if (aktivnih >= salon.NajviseAktivnih)
+            throw new Odbijeno(409, $"Možeš da imaš najviše {salon.NajviseAktivnih} zakazana termina. Otkaži jedan pa probaj ponovo.");
+
+        await using var tx = await baza.Database.BeginTransactionAsync();
+        var termin = new Termin
+        {
+            FrizerId = frizer.Id, KlijentId = klijentId, UslugaId = usluga.Id,
+            Dan = dan, Minut = minut, Trajanje = usluga.Trajanje, Cena = usluga.Cena,
+        };
+        baza.Termini.Add(termin);
+        await baza.SaveChangesAsync();
+        await Zauzmi(frizer.Id, dan, minut, usluga.Trajanje, terminId: termin.Id);
+        await tx.CommitAsync();
+        return termin;
+    }
+
+    public async Task Pomeri(string frizerId, int terminId, DateOnly dan, int minut)
+    {
+        var termin = await NadjiZaFrizera(frizerId, terminId);
+        Proveri(salon.NadjiFrizera(frizerId)!, termin.Trajanje, dan, minut);
+        if (termin.Dan == dan && termin.Minut == minut) return;
+
+        await using var tx = await baza.Database.BeginTransactionAsync();
+        // Uslov na status i staro vreme: ako je klijent u međuvremenu otkazao, ne pomeramo ništa.
+        var izmenjeno = await baza.Termini
+            .Where(t => t.Id == terminId && t.Status == Status.Zakazan && t.Dan == termin.Dan && t.Minut == termin.Minut)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.StariDan, t => t.StariDan ?? t.Dan)
+                .SetProperty(t => t.StariMinut, t => t.StariMinut ?? t.Minut)
+                .SetProperty(t => t.Dan, dan)
+                .SetProperty(t => t.Minut, minut)
+                .SetProperty(t => t.NovaPromena, true));
+        if (izmenjeno == 0) throw new Odbijeno(409, "Termin je u međuvremenu promenjen. Osveži raspored.");
+        await baza.Zauzeto.Where(z => z.TerminId == terminId).ExecuteDeleteAsync();
+        await Zauzmi(frizerId, dan, minut, termin.Trajanje, terminId: terminId);
+        await tx.CommitAsync();
+
+        await Javi(termin.KlijentId, "pomeren", terminId, dan, minut, "Termin je pomeren",
+            $"{salon.NadjiUslugu(termin.UslugaId)?.Naziv}: bilo {Vreme.Tekst(termin.Dan, termin.Minut)}, sada {Vreme.Tekst(dan, minut)}.");
+    }
+
+    public async Task OtkaziKaoFrizer(string frizerId, int terminId)
+    {
+        var termin = await NadjiZaFrizera(frizerId, terminId);
+        await Otkazi(terminId, Status.OtkazaoFrizer);
+        await Javi(termin.KlijentId, "otkazan", terminId, termin.Dan, termin.Minut, "Termin je otkazan",
+            $"{salon.NadjiUslugu(termin.UslugaId)?.Naziv}, {Vreme.Tekst(termin.Dan, termin.Minut)}. Otvori aplikaciju i izaberi novi.");
+    }
+
+    public async Task OtkaziKaoKlijent(int klijentId, int terminId)
+    {
+        var termin = await baza.Termini.AsNoTracking().FirstOrDefaultAsync(t => t.Id == terminId && t.KlijentId == klijentId)
+            ?? throw new Odbijeno(404, "Termin ne postoji.");
+        ProveriDaNijeProsao(termin);
+        await Otkazi(terminId, Status.OtkazaoKlijent);
+    }
+
+    /// <summary>Pauza ili slobodan dan. Koristi isti ključ kao termini, pa ne može da se preklopi sa zakazanim.</summary>
+    public async Task<Blokada> Blokiraj(Frizer frizer, DateOnly dan, int od, int doKad, bool ceoDan)
+    {
+        var (danas, _) = Vreme.Sada(sat);
+        if (dan < danas || dan > danas.AddDays(365)) throw new Odbijeno(400, "Izaberi dan od danas pa nadalje.");
+        if (frizer.Smena(dan) is not var (pocetak, kraj)) throw new Odbijeno(400, "Tog dana ionako ne radiš.");
+        if (ceoDan) (od, doKad) = (pocetak, kraj);
+        if (od % Vreme.Korak != 0 || doKad % Vreme.Korak != 0 || od >= doKad || od < pocetak || doKad > kraj)
+            throw new Odbijeno(400, $"Pauza mora da bude u radnom vremenu, {Vreme.Tekst(pocetak)}–{Vreme.Tekst(kraj)}.");
+
+        await using var tx = await baza.Database.BeginTransactionAsync();
+        if (ceoDan)
+        {
+            // Pauze tog dana upija slobodan dan, inače bi mu smetale pri upisu.
+            await baza.Zauzeto.Where(z => z.FrizerId == frizer.Id && z.Dan == dan && z.BlokadaId != null).ExecuteDeleteAsync();
+            await baza.Blokade.Where(b => b.FrizerId == frizer.Id && b.Dan == dan).ExecuteDeleteAsync();
+        }
+        var blokada = new Blokada { FrizerId = frizer.Id, Dan = dan, Od = od, Do = doKad, CeoDan = ceoDan };
+        baza.Blokade.Add(blokada);
+        await baza.SaveChangesAsync();
+        await Zauzmi(frizer.Id, dan, od, doKad - od, blokadaId: blokada.Id,
+            poruka: "U tom periodu već imaš zakazan termin ili pauzu. Prvo pomeri ili otkaži.");
+        await tx.CommitAsync();
+        return blokada;
+    }
+
+    public async Task Odblokiraj(string frizerId, int blokadaId)
+    {
+        await using var tx = await baza.Database.BeginTransactionAsync();
+        if (await baza.Blokade.Where(b => b.Id == blokadaId && b.FrizerId == frizerId).ExecuteDeleteAsync() == 0)
+            throw new Odbijeno(404, "Pauza ne postoji.");
+        await baza.Zauzeto.Where(z => z.BlokadaId == blokadaId).ExecuteDeleteAsync();
+        await tx.CommitAsync();
+    }
+
+    static IEnumerable<int> Koraci(int minut, int trajanje)
+    {
+        for (var m = minut; m < minut + trajanje; m += Vreme.Korak) yield return m;
+    }
+
+    void Proveri(Frizer frizer, int trajanje, DateOnly dan, int minut)
+    {
+        var (danas, sada) = Vreme.Sada(sat);
+        if (dan < danas || (dan == danas && minut <= sada)) throw new Odbijeno(400, "To vreme je već prošlo.");
+        if (dan > danas.AddDays(salon.DanaUnapred)) throw new Odbijeno(400, $"Zakazuje se najviše {salon.DanaUnapred} dana unapred.");
+        if (minut % Vreme.Korak != 0 || frizer.Smena(dan) is not var (od, doKad) || minut < od || minut + trajanje > doKad)
+            throw new Odbijeno(400, $"{frizer.Ime} tada ne radi.");
+    }
+
+    void ProveriDaNijeProsao(Termin t)
+    {
+        var (danas, sada) = Vreme.Sada(sat);
+        if (t.Dan < danas || (t.Dan == danas && t.Minut <= sada)) throw new Odbijeno(409, "Termin je već počeo ili prošao.");
+    }
+
+    async Task<Termin> NadjiZaFrizera(string frizerId, int terminId)
+    {
+        var termin = await baza.Termini.AsNoTracking().FirstOrDefaultAsync(t => t.Id == terminId && t.FrizerId == frizerId)
+            ?? throw new Odbijeno(404, "Termin ne postoji.");
+        ProveriDaNijeProsao(termin);
+        return termin;
+    }
+
+    async Task Zauzmi(string frizerId, DateOnly dan, int minut, int trajanje, int? terminId = null, int? blokadaId = null, string poruka = Zauzet)
+    {
+        // O preklapanju odlučuje baza, a ne ono što je EF zapamtio od ranije.
+        baza.ChangeTracker.Clear();
+        foreach (var m in Koraci(minut, trajanje))
+            baza.Zauzeto.Add(new Zauzeto { FrizerId = frizerId, Dan = dan, Minut = m, TerminId = terminId, BlokadaId = blokadaId });
+        try { await baza.SaveChangesAsync(); }
+        catch (DbUpdateException e) when (Baza.VecPostoji(e))
+        {
+            baza.ChangeTracker.Clear();
+            throw new Odbijeno(409, poruka);
+        }
+    }
+
+    async Task Otkazi(int terminId, Status status)
+    {
+        await using var tx = await baza.Database.BeginTransactionAsync();
+        var izmenjeno = await baza.Termini.Where(t => t.Id == terminId && t.Status == Status.Zakazan)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.Status, status)
+                .SetProperty(t => t.NovaPromena, status == Status.OtkazaoFrizer));
+        if (izmenjeno == 0) throw new Odbijeno(409, "Termin je već otkazan.");
+        await baza.Zauzeto.Where(z => z.TerminId == terminId).ExecuteDeleteAsync();
+        await tx.CommitAsync();
+    }
+
+    async Task Javi(int klijentId, string tip, int terminId, DateOnly dan, int minut, string naslov, string tekst)
+    {
+        var token = await baza.Klijenti.Where(k => k.Id == klijentId).Select(k => k.PushToken).FirstOrDefaultAsync();
+        if (token is null) return;
+        var vazi = await push.Posalji(token, new Dictionary<string, string>
+        {
+            ["tip"] = tip,
+            ["terminId"] = terminId.ToString(),
+            ["naslov"] = naslov,
+            ["tekst"] = tekst,
+            // Telefon po ovome pomera podsetnik i kad je aplikacija zatvorena.
+            ["pocetak"] = Vreme.Epoha(dan, minut).ToString(),
+            ["podsetnik"] = $"{salon.Naziv}, {Vreme.Tekst(minut)}",
+        });
+        if (!vazi)
+            await baza.Klijenti.Where(k => k.Id == klijentId && k.PushToken == token)
+                .ExecuteUpdateAsync(s => s.SetProperty(k => k.PushToken, (string?)null));
+    }
+}

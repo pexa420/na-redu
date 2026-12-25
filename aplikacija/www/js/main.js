@@ -1,0 +1,156 @@
+import { api, nalog, sacuvajNalog } from './api.js';
+import * as frizer from './frizer.js';
+import * as klijent from './klijent.js';
+import * as telefon from './telefon.js';
+import { esc, poruka, zatvoriList, ZNAK } from './zajednicko.js';
+
+const ekran = document.getElementById('ekran');
+const traka = document.getElementById('traka');
+const list = document.getElementById('list');
+
+const EKRANI = {
+  klijent: { termini: klijent.termini, zakazi: klijent.zakazi, salon: klijent.salonEkran },
+  frizer: { raspored: frizer.raspored, pomeri: frizer.pomeri, nalog: frizer.nalogEkran },
+};
+const TRAKA = {
+  klijent: [['termini', 'Termini'], ['zakazi', 'Zakaži'], ['salon', 'Salon']],
+  frizer: [['raspored', 'Raspored'], ['nalog', 'Nalog']],
+};
+const POCETNI = { klijent: 'termini', frizer: 'raspored' };
+
+let salon;
+let crtanje = 0;
+let prethodna;
+
+const delovi = () => location.hash.replace(/^#\//, '').split('/').filter(Boolean);
+const uloga = () => (nalog[nalog.uloga] ? nalog.uloga : null);
+
+/** sveze: podaci se ponovo uzimaju sa servera, a mesto na ekranu ostaje isto. */
+async function crtaj({ sveze = false } = {}) {
+  const redni = ++crtanje;
+  const u = uloga();
+  try {
+    if (!salon || sveze) salon = await api('/salon');
+    let put = delovi();
+    if (u && !EKRANI[u][put[0]]) {
+      history.replaceState(null, '', `#/${POCETNI[u]}`);
+      put = delovi();
+    }
+    const html = u ? await EKRANI[u][put[0]]({ salon, nalog, delovi: put, sveze }) : dobrodoslica();
+    if (redni !== crtanje) return; // u međuvremenu je otvoren drugi ekran
+
+    const nova = `${u}${location.hash}`;
+    const pomak = ekran.querySelector('.dani')?.scrollLeft;
+    ekran.innerHTML = html;
+    ekran.className = nova === prethodna ? '' : 'ulaz';
+    const dani = ekran.querySelector('.dani');
+    if (dani && nova === prethodna) dani.scrollLeft = pomak ?? 0;
+    else dani?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    if (nova !== prethodna) { window.scrollTo(0, 0); ekran.focus({ preventScroll: true }); }
+    prethodna = nova;
+
+    traka.hidden = !u;
+    traka.innerHTML = u ? TRAKA[u].map(([id, ime]) =>
+      `<a href="#/${id}" ${put[0] === id ? 'aria-current="page"' : ''}>${ime}</a>`).join('') : '';
+  } catch (g) {
+    if (redni !== crtanje) return;
+    if (g.kod === 401) return crtaj(); // prijava je istekla, a api() ju je već obrisao
+    if (sveze && ekran.innerHTML) return poruka(g.message);
+    traka.hidden = true;
+    prethodna = null;
+    ekran.innerHTML = `<section class="prazno"><h1>Nije uspelo</h1><p>${esc(g.message)}</p>
+      <button class="dugme" data-akcija="ponovo">Probaj ponovo</button></section>`;
+    if (!g.kod && g.name !== 'Error') console.error(g);
+  }
+}
+
+const dobrodoslica = () => `
+  <section class="dobrodoslica">
+    ${ZNAK}
+    <h1>Zakaži, pa dođi kad si na redu.</h1>
+    <div class="cesalj" aria-hidden="true"></div>
+    <p>${esc(salon.naziv)}<br>${esc(salon.adresa)}</p>
+    <button class="dugme svetlo" data-akcija="uloga-klijent">Zakaži termin</button>
+    <button class="dugme providno" data-akcija="uloga-frizer">Ulaz za frizere</button>
+    ${salon.probni ? '<p class="napomena">Probni salon: isprobaj obe strane, ništa nije stvarno.</p>' : ''}
+  </section>`;
+
+function udji(kao) {
+  nalog.uloga = kao;
+  sacuvajNalog();
+  if (list.open) zatvoriList();
+  idi(`#/${POCETNI[kao]}`);
+}
+
+function idi(kuda) {
+  if (location.hash === kuda) return crtaj({ sveze: true });
+  location.hash = kuda; // crta se na hashchange
+}
+
+const opsteAkcije = {
+  zatvori: zatvoriList,
+  ponovo: () => crtaj({ sveze: true }),
+  idi: ({ kuda }) => { zatvoriList(); idi(kuda); },
+  'uloga-klijent': () => (nalog.klijent ? udji('klijent') : klijent.prijavaKlijenta(salon)),
+  'uloga-frizer': () => (nalog.frizer ? udji('frizer') : frizer.prijavaFrizera(salon)),
+  'odjavi-frizera': () => { delete nalog.frizer; delete nalog.uloga; sacuvajNalog(); idi('#/'); },
+};
+
+const CRTAJ_POSLE = new Set(['dan', 'minut']); // samo menjaju izbor na ekranu
+
+document.addEventListener('click', async (e) => {
+  if (e.target === list) return zatvoriList(); // dodir pored lista
+  const el = e.target.closest('[data-akcija]');
+  if (!el || el.disabled) return;
+  const ime = el.dataset.akcija;
+  const akcija = opsteAkcije[ime] ?? { klijent, frizer }[uloga()]?.akcije[ime];
+  if (!akcija) return;
+  el.disabled = true; // dvostruki dodir ne sme da pošalje dva zahteva
+  try {
+    await akcija(el.dataset, { salon, ekran: delovi()[0], idi, osvezi: () => crtaj({ sveze: true }) });
+    if (CRTAJ_POSLE.has(ime)) {
+      await crtaj();
+      ekran.querySelector(`[data-akcija="${ime}"][aria-pressed=true]`)?.focus({ preventScroll: true });
+    }
+  } catch (g) { greska(g); } finally { el.disabled = false; }
+});
+
+document.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const forma = e.target;
+  const polja = Object.fromEntries(new FormData(forma));
+  const dugme = forma.querySelector('button');
+  dugme.disabled = true;
+  try {
+    if (forma.dataset.forma === 'klijent') {
+      nalog.klijent = await api('/klijent', { telo: polja });
+      udji('klijent');
+    } else if (forma.dataset.forma === 'frizer') {
+      nalog.frizer = await api('/frizer/prijava', { telo: polja });
+      udji('frizer');
+    } else if (forma.dataset.forma === 'pauza') {
+      await frizer.dodajPauzu({ od: Number(polja.od), do: Number(polja.do) }, () => crtaj({ sveze: true }));
+      zatvoriList();
+    }
+  } catch (g) { greska(g); } finally { dugme.disabled = false; }
+});
+
+function greska(g) {
+  if (g.kod === 401 && uloga() === null) crtaj();
+  if (g.kod === undefined) console.error(g);
+  // Poruka mora da bude iznad otvorenog lista, koji prekriva celu stranicu.
+  (list.open ? list : document.body).append(document.getElementById('poruka'));
+  poruka(g.kod === undefined ? 'Nešto nije u redu. Probaj ponovo.' : g.message, 6000);
+}
+list.addEventListener('close', () => document.body.append(document.getElementById('poruka')));
+
+window.addEventListener('hashchange', () => crtaj({ sveze: true }));
+const osveziTiho = () => {
+  const el = delovi()[0];
+  if (!document.hidden && !list.open && uloga() && Object.values(POCETNI).includes(el)) crtaj({ sveze: true });
+};
+document.addEventListener('visibilitychange', osveziTiho);
+setInterval(osveziTiho, 30000);
+
+telefon.pokreni(osveziTiho);
+crtaj();
