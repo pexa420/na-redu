@@ -78,7 +78,7 @@ button { cursor: pointer; }
 /* Izgled propisuje Google */
 .dugme.google { gap: 12px; background: #fff; color: #1F1F1F; font-family: Roboto, Sofia, sans-serif; font-weight: 500; }
 .dugme.google:active { background: #E8EAED; }
-.sporedno { display: flex; justify-content: center; gap: 28px; margin-top: 10px; }
+.sporedno { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 20px; margin-top: 10px; }
 .sporedno .malo { padding: 0; }
 
 /* Ulaz: spuštena roleta lokala, podigne se kad su podaci spremni */

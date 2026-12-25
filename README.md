@@ -4,6 +4,8 @@ Android aplikacija za zakazivanje u berbernici. Klijent bira uslugu, frizera i s
 
 *An Android booking app for a barbershop with a C# / ASP.NET Core server. Double bookings are prevented by a database key, and reminders move by themselves when the barber reschedules. Google or passwordless email login, loyalty card and referral coupons. UI in Serbian.*
 
+**Isprobaj:** [na-redu.onrender.com](https://na-redu.onrender.com). Posle pauze se prvi put otvara oko minut, jer besplatan server spava.
+
 | Početak | Klijent | Nagrade | Frizer |
 |---|---|---|---|
 | ![Početni ekran](slike/pocetak.jpg) | ![Pomeren termin](slike/klijent.jpg) | ![Kartica i kuponi](slike/nagrade.jpg) | ![Raspored za dan](slike/frizer.jpg) |
@@ -70,6 +72,14 @@ APK (potrebni su JDK 21 i Android SDK; adresa servera je u `aplikacija/www/js/co
 
 ```powershell
 powershell -File napravi-apk.ps1
+```
+
+Proba na telefonu bez servera na internetu: uključi *USB debugging*, poveži telefon kablom i pokreni server kao gore, pa:
+
+```powershell
+powershell -File napravi-apk.ps1 -Proba
+adb install -r NaRedu-proba.apk
+adb reverse tcp:8830 tcp:8830
 ```
 
 ## Podešavanja servera

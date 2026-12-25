@@ -77,7 +77,7 @@ const korakKod = () => otvoriList(`
   </form>`);
 
 const korakIme = (salon, ime) => otvoriList(`
-  <h2 id="list-naslov">Još samo ime</h2>
+  <h2 id="list-naslov">${salon.probni ? 'Još samo ime' : 'Još ime i broj'}</h2>
   <form data-forma="ime">
     <label>Ime<input name="ime" autocomplete="given-name" value="${esc(ime)}" minlength="2" maxlength="40" required></label>
     ${salon.probni

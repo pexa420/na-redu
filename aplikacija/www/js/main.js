@@ -76,6 +76,7 @@ const dobrodoslica = () => `
     <div class="sporedno">
       ${salon.probni && !nalog.klijent ? '<button class="malo" data-akcija="gost">Razgledaj kao gost</button>' : ''}
       <button class="malo" data-akcija="uloga-frizer">Ulaz za frizere</button>
+      <a class="malo" href="privatnost.html">Privatnost</a>
     </div>
     ${salon.probni ? '<p class="napomena">Ovo je probni salon, ništa nije stvarno.</p>' : ''}
   </section>`;
