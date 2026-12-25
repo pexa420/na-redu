@@ -15,3 +15,7 @@ services:
         sync: false
       - key: FIREBASE_KLJUC
         sync: false
+      - key: BREVO_KLJUC
+        sync: false
+      - key: POSTA_OD
+        sync: false

@@ -1,6 +1,7 @@
 import { api, nalog, sacuvajNalog } from './api.js';
 import * as frizer from './frizer.js';
 import * as klijent from './klijent.js';
+import * as nagrade from './nagrade.js';
 import * as telefon from './telefon.js';
 import { esc, poruka, zatvoriList, ZNAK } from './zajednicko.js';
 
@@ -9,13 +10,14 @@ const traka = document.getElementById('traka');
 const list = document.getElementById('list');
 
 const EKRANI = {
-  klijent: { termini: klijent.termini, zakazi: klijent.zakazi, salon: klijent.salonEkran },
+  klijent: { termini: klijent.termini, zakazi: klijent.zakazi, nagrade: nagrade.ekran, salon: klijent.salonEkran },
   frizer: { raspored: frizer.raspored, pomeri: frizer.pomeri, nalog: frizer.nalogEkran },
 };
 const TRAKA = {
-  klijent: [['termini', 'Termini'], ['zakazi', 'Zakaži'], ['salon', 'Salon']],
+  klijent: [['termini', 'Termini'], ['zakazi', 'Zakaži'], ['nagrade', 'Nagrade'], ['salon', 'Salon']],
   frizer: [['raspored', 'Raspored'], ['nalog', 'Nalog']],
 };
+const AKCIJE = { klijent: { ...klijent.akcije, ...nagrade.akcije }, frizer: frizer.akcije };
 const POCETNI = { klijent: 'termini', frizer: 'raspored' };
 
 let salon;
@@ -91,10 +93,25 @@ const opsteAkcije = {
   zatvori: zatvoriList,
   ponovo: () => crtaj({ sveze: true }),
   idi: ({ kuda }) => { zatvoriList(); idi(kuda); },
-  'uloga-klijent': () => (nalog.klijent ? udji('klijent') : klijent.prijavaKlijenta(salon)),
+  'uloga-klijent': () => (nalog.klijent ? udji('klijent') : nagrade.otvoriPrijavu(salon)),
   'uloga-frizer': () => (nalog.frizer ? udji('frizer') : frizer.prijavaFrizera(salon)),
-  'odjavi-frizera': () => { delete nalog.frizer; delete nalog.uloga; sacuvajNalog(); idi('#/'); },
+  gost: async () => { nalog.klijent = await nagrade.gost(); udji('klijent'); },
+  'odjavi-frizera': () => odjavi('frizer'),
+  'odjavi-klijenta': async () => {
+    await api('/moji/odjava', { metoda: 'POST', uloga: 'klijent' });
+    odjavi('klijent');
+  },
+  'pitaj-obrisi': nagrade.pitajBrisanje,
+  'obrisi-nalog': async () => { await nagrade.obrisiNalog(); odjavi('klijent'); poruka('Nalog je obrisan.'); },
 };
+
+function odjavi(kao) {
+  if (kao === 'klijent') telefon.podsetnici([]);
+  delete nalog[kao];
+  delete nalog.uloga;
+  sacuvajNalog();
+  idi('#/');
+}
 
 const CRTAJ_POSLE = new Set(['dan', 'minut']); // samo menjaju izbor na ekranu
 
@@ -103,7 +120,7 @@ document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-akcija]');
   if (!el || el.disabled) return;
   const ime = el.dataset.akcija;
-  const akcija = opsteAkcije[ime] ?? { klijent, frizer }[uloga()]?.akcije[ime];
+  const akcija = opsteAkcije[ime] ?? AKCIJE[uloga()]?.[ime];
   if (!akcija) return;
   el.disabled = true; // dvostruki dodir ne sme da pošalje dva zahteva
   try {
@@ -122,9 +139,13 @@ document.addEventListener('submit', async (e) => {
   const dugme = forma.querySelector('button');
   dugme.disabled = true;
   try {
-    if (forma.dataset.forma === 'klijent') {
-      nalog.klijent = await api('/klijent', { telo: polja });
-      udji('klijent');
+    if (nagrade.forme[forma.dataset.forma]) {
+      const prijavljen = await nagrade.forme[forma.dataset.forma](polja, salon);
+      if (prijavljen) { nalog.klijent = prijavljen; udji('klijent'); }
+    } else if (forma.dataset.forma === 'preporuka') {
+      await api('/moji/preporuka', { telo: polja, uloga: 'klijent' });
+      await crtaj({ sveze: true });
+      poruka('Kod je upisan, a kupon te čeka.');
     } else if (forma.dataset.forma === 'frizer') {
       nalog.frizer = await api('/frizer/prijava', { telo: polja });
       udji('frizer');
@@ -135,14 +156,19 @@ document.addEventListener('submit', async (e) => {
   } catch (g) { greska(g); } finally { dugme.disabled = false; }
 });
 
+document.addEventListener('change', async (e) => {
+  const ime = e.target.dataset.izbor;
+  if (!ime) return;
+  AKCIJE[uloga()][ime]({ vrednost: e.target.value });
+  await crtaj();
+  ekran.querySelector(`[data-izbor=${ime}]`)?.focus({ preventScroll: true });
+});
+
 function greska(g) {
   if (g.kod === 401 && uloga() === null) crtaj();
   if (g.kod === undefined) console.error(g);
-  // Poruka mora da bude iznad otvorenog lista, koji prekriva celu stranicu.
-  (list.open ? list : document.body).append(document.getElementById('poruka'));
   poruka(g.kod === undefined ? 'Nešto nije u redu. Probaj ponovo.' : g.message, 6000);
 }
-list.addEventListener('close', () => document.body.append(document.getElementById('poruka')));
 
 window.addEventListener('hashchange', () => crtaj({ sveze: true }));
 const osveziTiho = () => {

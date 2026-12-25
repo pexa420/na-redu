@@ -1,6 +1,6 @@
 export const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (z) => `&#${z.charCodeAt(0)};`);
 export const vreme = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-export const cena = (d) => `${d.toLocaleString('de-DE')} din`;
+export const cena = (d) => (d === 0 ? 'besplatno' : `${d.toLocaleString('de-DE')} din`);
 export const minuta = (m) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`);
 
 const KRATKO = ['ned', 'pon', 'uto', 'sre', 'čet', 'pet', 'sub'];
@@ -22,25 +22,29 @@ export function danDugo(iso, danas) {
   return `${DUGO[datum(iso).getDay()]}, ${danBroj(iso)}. ${mesec(iso)}`;
 }
 
+const elPoruka = document.getElementById('poruka');
+const elList = document.getElementById('list');
 let gasenje;
 let vrstaPoruke;
 export function poruka(tekst, trajanje = 4000, samoAko) {
-  const el = document.getElementById('poruka');
   if (samoAko && vrstaPoruke !== samoAko) return;
   vrstaPoruke = trajanje === 60000 ? 'budjenje' : 'obicna';
   clearTimeout(gasenje);
-  el.textContent = tekst;
-  el.classList.toggle('vidi', !!tekst);
-  if (tekst) gasenje = setTimeout(() => el.classList.remove('vidi'), trajanje);
+  // Otvoren list prekriva celu stranicu, pa poruka mora da bude u njemu.
+  (elList.open ? elList : document.body).append(elPoruka);
+  elPoruka.textContent = tekst;
+  elPoruka.classList.toggle('vidi', !!tekst);
+  if (tekst) gasenje = setTimeout(() => elPoruka.classList.remove('vidi'), trajanje);
 }
 
 /** Donji list za izbor ili potvrdu. */
 export function otvoriList(html) {
-  const list = document.getElementById('list');
-  list.innerHTML = html;
-  if (!list.open) list.showModal();
+  elList.innerHTML = html;
+  if (!elList.open) elList.showModal();
 }
-export function zatvoriList() { document.getElementById('list').close(); }
+export function zatvoriList() { elList.close(); }
+// Zatvoren list se ne vidi, pa se poruka vraća na stranicu.
+elList.addEventListener('close', () => document.body.append(elPoruka));
 
 export function potvrda({ naslov, tekst, dugme, akcija, id }) {
   otvoriList(`

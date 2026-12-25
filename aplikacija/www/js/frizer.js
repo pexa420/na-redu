@@ -17,7 +17,7 @@ export async function raspored({ salon, nalog }) {
   podaci = await api(`/raspored/?dan=${dan}`, frizer);
   const { smena, blokade } = podaci;
   const zakazani = podaci.termini.filter((t) => t.status === 'zakazan');
-  const otkazani = podaci.termini.filter((t) => t.status === 'otkazaoKlijent');
+  const otkazani = podaci.termini.filter((t) => t.status !== 'zakazan');
   const f = salon.frizeri.find((x) => x.id === nalog.frizer.frizer);
   const ukupno = zakazani.reduce((z, t) => z + t.cena, 0);
 
@@ -41,8 +41,8 @@ export async function raspored({ salon, nalog }) {
       </div>
       <button class="dugme tiho" data-akcija="nova-pauza">Dodaj pauzu ili slobodan dan</button>` : `
       <section class="prazno"><h2>Slobodan dan</h2><p>Po radnom vremenu tog dana ne radiš.</p></section>`}
-    ${otkazani.length ? `<h2>Otkazali klijenti</h2><ul class="lista">${otkazani.map((t) => `
-      <li><div><b>${esc(t.klijent)}</b><span>${vreme(t.minut)} ${naziv(salon, t.usluga)}</span></div></li>`).join('')}</ul>` : ''}`;
+    ${otkazani.length ? `<h2>Otkazano i propušteno</h2><ul class="lista">${otkazani.map((t) => `
+      <li><div><b>${esc(t.klijent)}</b><span>${vreme(t.minut)} ${naziv(salon, t.usluga)}, ${t.status === 'nijeDosao' ? 'nije došao/la' : 'otkazano'}</span></div></li>`).join('')}</ul>` : ''}`;
 }
 
 const mesto = (od, trajanje, smena) => `top:${(od - smena.od) * VISINA}px;height:${trajanje * VISINA - 2}px`;
@@ -80,12 +80,20 @@ export const akcije = {
     otvoriList(`
       <h2 id="list-naslov">${esc(t.klijent)}</h2>
       <p>${naziv(salon, t.usluga)}, ${cena(t.cena)}<br>${danDugo(t.dan, salon.danas)}, ${vreme(t.minut)}–${vreme(t.minut + t.trajanje)} (${minuta(t.trajanje)})</p>
+      ${t.kupon ? `<p class="napomena">Koristi kupon: ${t.kupon === 100 ? 'besplatno' : `${t.kupon}% popusta, već je uračunat`}.</p>` : ''}
       ${t.pomeren ? '<p class="napomena">Pomeren je, a klijent to još nije potvrdio.</p>' : ''}
       ${t.telefon ? `<a class="dugme" href="tel:${esc(t.telefon.replace(/[^\d+]/g, ''))}">Pozovi ${esc(t.telefon)}</a>` : ''}
-      ${prosao ? '' : `
+      ${prosao ? (t.obracunat ? '' : `<button class="dugme opasno" data-akcija="nije-dosao" data-id="${t.id}">Klijent nije došao</button>`) : `
         <button class="dugme" data-akcija="idi" data-kuda="#/pomeri/${t.id}">Pomeri</button>
         <button class="dugme opasno" data-akcija="pitaj-otkazi" data-id="${t.id}">Otkaži termin</button>`}
       <button class="dugme tiho" data-akcija="zatvori">Zatvori</button>`);
+  },
+
+  async 'nije-dosao'({ id }, { osvezi }) {
+    zatvoriList();
+    await api(`/raspored/termini/${id}/nije-dosao`, { metoda: 'POST', ...frizer });
+    await osvezi();
+    poruka('Zabeleženo. Ova poseta se ne računa za nagrade.');
   },
 
   async pomeri(_, { idi, osvezi }) {

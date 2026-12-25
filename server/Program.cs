@@ -16,6 +16,10 @@ builder.Services.AddSingleton(salon);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<Demo>();
 builder.Services.AddScoped<Zakazivanje>();
+builder.Services.AddScoped<Obavestavanje>();
+builder.Services.AddScoped<Nagrade>();
+builder.Services.AddScoped<Nalozi>();
+builder.Services.AddHostedService<ObracunPosao>();
 builder.Services.AddDbContext<Baza>(o =>
 {
     if (cfg["DATABASE_URL"] is { Length: > 0 } adresa) o.UseNpgsql(Baza.IzAdrese(adresa));
@@ -25,6 +29,11 @@ if (cfg["FIREBASE_KLJUC"] is { Length: > 0 } kljuc)
     builder.Services.AddSingleton<IPush>(s => new FirebasePush(kljuc, s.GetRequiredService<ILogger<FirebasePush>>()));
 else
     builder.Services.AddSingleton<IPush, BezPusha>();
+
+if (cfg["BREVO_KLJUC"] is { Length: > 0 } brevo && cfg["POSTA_OD"] is { Length: > 0 } posiljalac)
+    builder.Services.AddSingleton<IPosta>(s => new BrevoPosta(brevo, posiljalac, salon, s.GetRequiredService<ILogger<BrevoPosta>>()));
+else
+    builder.Services.AddSingleton<IPosta>(s => new BezPoste(cfg["POSTA"] == "konzola", s.GetRequiredService<ILogger<BezPoste>>()));
 
 builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase)));
@@ -79,11 +88,11 @@ app.UseRateLimiter();
 
 var api = app.MapGroup("/api");
 
-api.MapGet("/salon", async (Demo demo, TimeProvider sat) =>
+api.MapGet("/salon", async (Demo demo, TimeProvider sat, IPosta posta) =>
 {
     if (probni) await demo.Dopuni();
     var (danas, sada) = Vreme.Sada(sat);
-    return new { probni, danas, sada, korak = Vreme.Korak, salon.Naziv, salon.Adresa, salon.Telefon, salon.Usluge, salon.Frizeri };
+    return new { probni, mejl = posta.Radi, salon.Nagrade, danas, sada, korak = Vreme.Korak, salon.Naziv, salon.Adresa, salon.Telefon, salon.Usluge, salon.Frizeri };
 });
 
 api.MapGet("/slobodno", async (string frizer, string usluga, Zakazivanje z) =>
@@ -92,29 +101,64 @@ api.MapGet("/slobodno", async (string frizer, string usluga, Zakazivanje z) =>
 
 // ---- Klijent ----
 
-api.MapPost("/klijent", async (NoviKlijent n, Baza baza) =>
-{
-    var ime = n.Ime?.Trim() ?? "";
-    var telefon = n.Telefon?.Trim() ?? "";
-    if (ime.Length is < 2 or > 40) throw new Odbijeno(400, "Upiši ime (2 do 40 slova).");
-    // Probni salon ne traži broj, jer raspored vidi svako ko ga isprobava.
-    if (probni) telefon = "";
-    else if (telefon.Count(char.IsAsciiDigit) is < 8 or > 15 || telefon.Any(z => !char.IsAsciiDigit(z) && !" +/-()".Contains(z)))
-        throw new Odbijeno(400, "Upiši ispravan broj telefona.");
-    var token = NoviToken();
-    baza.Klijenti.Add(new Klijent { Ime = ime, Telefon = telefon, TokenHash = Hash(token) });
-    await baza.SaveChangesAsync();
-    return new { token, ime };
-}).RequireRateLimiting("prijava");
+api.MapPost("/prijava/kod", async (NovaPrijava p, Nalozi nalozi) => await nalozi.PosaljiKod(p.Email)).RequireRateLimiting("prijava");
+
+// Probni salon ne traži broj, jer raspored vidi svako ko ga isprobava.
+api.MapPost("/prijava", async (NovaPrijava p, Nalozi nalozi) =>
+    await nalozi.Prijavi(p.Email, p.Kod, p.Ime, p.Telefon, p.Preporuka, trebaTelefon: !probni) is var (token, klijent)
+        ? Results.Ok(new { token, klijent.Ime })
+        : Results.Ok(new { nov = true })).RequireRateLimiting("prijava");
+
+if (probni)
+    api.MapPost("/gost", async (NovaPrijava p, Nalozi nalozi, Demo demo, Baza baza, Nagrade nagrade) =>
+    {
+        var (token, klijent) = await nalozi.Gost(p.Ime);
+        await demo.Istorija(baza, nagrade, klijent.Id);
+        return new { token, klijent.Ime };
+    }).RequireRateLimiting("prijava");
 
 var moji = api.MapGroup("/moji").AddEndpointFilter(async (c, dalje) =>
 {
-    var hash = HashIzZaglavlja(c.HttpContext);
-    var klijent = await c.HttpContext.RequestServices.GetRequiredService<Baza>().Klijenti.AsNoTracking()
-        .FirstOrDefaultAsync(k => k.TokenHash == hash);
-    if (klijent is null) return Results.Json(new { poruka = "Prijavi se ponovo." }, statusCode: 401);
-    c.HttpContext.Items["klijent"] = klijent.Id;
+    if (await NadjiSesiju(c.HttpContext) is not { KlijentId: { } id } sesija)
+        return Results.Json(new { poruka = "Prijavi se ponovo." }, statusCode: 401);
+    c.HttpContext.Items["klijent"] = id;
+    c.HttpContext.Items["sesija"] = sesija.Id;
     return await dalje(c);
+});
+
+moji.MapGet("/nalog", async (HttpContext c, Baza baza) =>
+{
+    var id = KlijentId(c);
+    var k = await baza.Klijenti.AsNoTracking().FirstAsync(x => x.Id == id);
+    var kuponi = await baza.Kuponi.AsNoTracking().Where(x => x.KlijentId == id && x.TerminId == null)
+        .OrderByDescending(x => x.Popust).ThenBy(x => x.Id).ToListAsync();
+    return new
+    {
+        k.Ime, k.Email, k.Kod,
+        pecata = k.Pecata % salon.Nagrade.Pecata,
+        kuponi = kuponi.Select(x => new { x.Id, x.Popust, usluga = x.UslugaId, vrsta = x.Izvor.Split(':')[0] }),
+        dovedeno = await baza.Kuponi.CountAsync(x => x.KlijentId == id && x.Izvor.StartsWith("preporuka:")),
+        mozePreporuka = k.DoveoId == null && !await baza.Termini.AnyAsync(t => t.KlijentId == id),
+    };
+});
+
+moji.MapPost("/preporuka", async (NovaPrijava p, HttpContext c, Nalozi nalozi) =>
+    await nalozi.Preporuci(KlijentId(c), p.Preporuka)).RequireRateLimiting("prijava");
+
+moji.MapPost("/odjava", async (HttpContext c, Baza baza) =>
+{
+    var id = (int)c.Items["sesija"]!;
+    await baza.Sesije.Where(s => s.Id == id).ExecuteDeleteAsync();
+});
+
+moji.MapDelete("/nalog", async (HttpContext c, Baza baza, Zakazivanje z, Nalozi nalozi, TimeProvider sat) =>
+{
+    var id = KlijentId(c);
+    var (danas, sada) = Vreme.Sada(sat);
+    var buduci = await baza.Termini.Where(t => t.KlijentId == id && t.Status == Status.Zakazan
+        && (t.Dan > danas || (t.Dan == danas && t.Minut > sada))).Select(t => t.Id).ToListAsync();
+    foreach (var t in buduci) await z.OtkaziKaoKlijent(id, t);
+    await nalozi.Obrisi(id);
 });
 
 moji.MapGet("/termini", async (HttpContext c, Baza baza) =>
@@ -127,7 +171,7 @@ moji.MapGet("/termini", async (HttpContext c, Baza baza) =>
 
 moji.MapPost("/termini", async (NoviTermin n, HttpContext c, Zakazivanje z) => ZaKlijenta(await z.Zakazi(KlijentId(c),
     salon.NadjiFrizera(n.Frizer) ?? throw new Odbijeno(404, "Frizer ne postoji."),
-    salon.NadjiUslugu(n.Usluga) ?? throw new Odbijeno(404, "Usluga ne postoji."), n.Dan, n.Minut)));
+    salon.NadjiUslugu(n.Usluga) ?? throw new Odbijeno(404, "Usluga ne postoji."), n.Dan, n.Minut, n.Kupon)));
 
 moji.MapPost("/termini/{id:int}/otkazi", async (int id, HttpContext c, Zakazivanje z) => await z.OtkaziKaoKlijent(KlijentId(c), id));
 
@@ -143,16 +187,15 @@ moji.MapPost("/termini/{id:int}/vidjeno", async (int id, HttpContext c, Baza baz
 moji.MapPut("/telefon", async (PushToken p, HttpContext c, Baza baza) =>
 {
     if (p.Token is not { Length: > 0 and < 4096 }) throw new Odbijeno(400, "Neispravan token.");
-    var klijent = KlijentId(c);
-    // Jedan telefon javlja samo jednom klijentu, onom koji je poslednji prijavljen.
-    await baza.Klijenti.Where(k => k.PushToken == p.Token && k.Id != klijent)
-        .ExecuteUpdateAsync(s => s.SetProperty(k => k.PushToken, (string?)null));
-    await baza.Klijenti.Where(k => k.Id == klijent).ExecuteUpdateAsync(s => s.SetProperty(k => k.PushToken, p.Token));
+    var sesija = (int)c.Items["sesija"]!;
+    // Jedan telefon javlja samo jednom nalogu, onom koji je poslednji prijavljen.
+    await baza.Sesije.Where(s => s.PushToken == p.Token && s.Id != sesija).ExecuteUpdateAsync(s => s.SetProperty(x => x.PushToken, (string?)null));
+    await baza.Sesije.Where(s => s.Id == sesija).ExecuteUpdateAsync(s => s.SetProperty(x => x.PushToken, p.Token));
 });
 
 // ---- Frizer ----
 
-api.MapPost("/frizer/prijava", async (Prijava p, Baza baza, TimeProvider sat) =>
+api.MapPost("/frizer/prijava", async (Prijava p, Nalozi nalozi) =>
 {
     var frizer = salon.NadjiFrizera(p.Frizer);
     if (!probni)
@@ -164,21 +207,13 @@ api.MapPost("/frizer/prijava", async (Prijava p, Baza baza, TimeProvider sat) =>
             throw new Odbijeno(401, "Pogrešna lozinka.");
     }
     if (frizer is null) throw new Odbijeno(404, "Frizer ne postoji.");
-    var token = NoviToken();
-    var sada = sat.GetUtcNow().UtcDateTime;
-    await baza.Sesije.Where(s => s.Istice < sada).ExecuteDeleteAsync();
-    baza.Sesije.Add(new FrizerSesija { TokenHash = Hash(token), FrizerId = frizer.Id, Istice = sada.AddDays(30) });
-    await baza.SaveChangesAsync();
+    var token = await nalozi.NovaSesija(frizerId: frizer.Id);
     return new { token, frizer = frizer.Id };
 }).RequireRateLimiting("prijava");
 
 var raspored = api.MapGroup("/raspored").AddEndpointFilter(async (c, dalje) =>
 {
-    var hash = HashIzZaglavlja(c.HttpContext);
-    var sada = c.HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
-    var sesija = await c.HttpContext.RequestServices.GetRequiredService<Baza>().Sesije.AsNoTracking()
-        .FirstOrDefaultAsync(s => s.TokenHash == hash && s.Istice > sada);
-    if (sesija is null || salon.NadjiFrizera(sesija.FrizerId) is not { } frizer)
+    if (await NadjiSesiju(c.HttpContext) is not { FrizerId: { } id } || salon.NadjiFrizera(id) is not { } frizer)
         return Results.Json(new { poruka = "Prijavi se ponovo." }, statusCode: 401);
     c.HttpContext.Items["frizer"] = frizer;
     return await dalje(c);
@@ -190,6 +225,8 @@ raspored.MapGet("/", async (DateOnly dan, HttpContext c, Baza baza) =>
     var termini = await baza.Termini.AsNoTracking().Include(t => t.Klijent)
         .Where(t => t.FrizerId == frizer.Id && t.Dan == dan && t.Status != Status.OtkazaoFrizer)
         .OrderBy(t => t.Minut).ToListAsync();
+    var ids = termini.Select(t => t.Id).ToList();
+    var kuponi = await baza.Kuponi.Where(k => k.TerminId != null && ids.Contains(k.TerminId.Value)).ToDictionaryAsync(k => k.TerminId!.Value, k => k.Popust);
     var blokade = await baza.Blokade.AsNoTracking().Where(b => b.FrizerId == frizer.Id && b.Dan == dan).OrderBy(b => b.Od).ToListAsync();
     var smena = frizer.Smena(dan);
     return new
@@ -198,7 +235,8 @@ raspored.MapGet("/", async (DateOnly dan, HttpContext c, Baza baza) =>
         termini = termini.Select(t => new
         {
             t.Id, t.Dan, t.Minut, t.Trajanje, t.Cena, t.Status, usluga = t.UslugaId,
-            klijent = t.Klijent!.Ime, telefon = t.Klijent.Telefon, pomeren = t.NovaPromena,
+            klijent = t.Klijent!.Ime, telefon = t.Klijent.Telefon, pomeren = t.NovaPromena, t.Obracunat,
+            kupon = kuponi.GetValueOrDefault(t.Id),
         }),
         blokade = blokade.Select(b => new { b.Id, b.Od, b.Do, b.CeoDan }),
     };
@@ -220,6 +258,9 @@ raspored.MapPost("/termini/{id:int}/pomeri", async (int id, NovoVreme n, HttpCon
 raspored.MapPost("/termini/{id:int}/otkazi", async (int id, HttpContext c, Zakazivanje z) =>
     await z.OtkaziKaoFrizer(Frizer(c).Id, id));
 
+raspored.MapPost("/termini/{id:int}/nije-dosao", async (int id, HttpContext c, Zakazivanje z) =>
+    await z.NijeDosao(Frizer(c).Id, id));
+
 raspored.MapPost("/pauze", async (NovaPauza n, HttpContext c, Zakazivanje z) =>
     new { (await z.Blokiraj(Frizer(c), n.Dan, n.Od, n.Do, n.CeoDan)).Id });
 
@@ -235,16 +276,18 @@ object ZaKlijenta(Termin t) => new
 
 static int KlijentId(HttpContext c) => (int)c.Items["klijent"]!;
 static Frizer Frizer(HttpContext c) => (Frizer)c.Items["frizer"]!;
-static string NoviToken() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-static string Hash(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
-static string HashIzZaglavlja(HttpContext c)
+static async Task<Sesija?> NadjiSesiju(HttpContext c)
 {
     var z = c.Request.Headers.Authorization.ToString();
-    return Hash(z.StartsWith("Bearer ") ? z[7..] : "");
+    if (!z.StartsWith("Bearer ")) return null;
+    var hash = Nalozi.Hash(z[7..]);
+    var sada = c.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+    return await c.RequestServices.GetRequiredService<Baza>().Sesije.AsNoTracking()
+        .FirstOrDefaultAsync(s => s.TokenHash == hash && s.Istice > sada);
 }
 
-record NoviKlijent(string? Ime, string? Telefon);
-record NoviTermin(string Frizer, string Usluga, DateOnly Dan, int Minut);
+record NovaPrijava(string? Email, string? Kod, string? Ime, string? Telefon, string? Preporuka);
+record NoviTermin(string Frizer, string Usluga, DateOnly Dan, int Minut, int? Kupon);
 record NovoVreme(DateOnly Dan, int Minut);
 record NovaPauza(DateOnly Dan, int Od, int Do, bool CeoDan);
 record Prijava(string Frizer, string? Lozinka);

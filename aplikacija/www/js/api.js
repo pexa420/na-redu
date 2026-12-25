@@ -3,6 +3,7 @@ import { SERVER } from './config.js';
 import { poruka } from './zajednicko.js';
 
 const osnova = Capacitor.isNativePlatform() ? SERVER : '';
+export const adresaSajta = osnova || location.origin;
 
 // Klijent i frizer se pamte odvojeno, pa se uloga menja bez ponovne prijave.
 export const nalog = JSON.parse(localStorage.getItem('nalog') ?? '{}');

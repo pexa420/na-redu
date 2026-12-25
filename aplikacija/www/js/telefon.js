@@ -33,6 +33,13 @@ export async function ukljuci() {
   return dozvoljeno;
 }
 
+/** Otvara Android meni za deljenje. Vraća false kad ga nema, pa se tekst kopira. */
+export async function podeli(tekst) {
+  if (!uTelefonu) return false;
+  await Obavestenja.podeli({ tekst });
+  return true;
+}
+
 /** Zamenjuje sve podsetnike u telefonu onim što je stvarno zakazano. */
 export function podsetnici(termini) {
   if (uTelefonu) Obavestenja.podsetnici({ termini }).catch(() => {});

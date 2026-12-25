@@ -2,7 +2,10 @@ using System.Text.Json;
 
 namespace NaRedu;
 
-public record Usluga(string Id, string Naziv, string Opis, int Trajanje, int Cena);
+public record Usluga(string Id, string Naziv, string Opis, int Trajanje, int Cena, bool Pecat = false);
+
+/// <summary>Usluga: na šta važe kuponi. Pecata: koliko poseta donosi besplatnu. Popusti su u procentima.</summary>
+public record PravilaNagrada(string Usluga, int Pecata, int PreporukaPopust, int DrugarPopust);
 
 /// <summary>Radno vreme: ključ je dan u nedelji (1 = ponedeljak, 7 = nedelja), vrednost "09:00-17:00".</summary>
 public record Frizer(string Id, string Ime, string Opis, Dictionary<string, string> RadnoVreme)
@@ -19,7 +22,7 @@ public record Frizer(string Id, string Ime, string Opis, Dictionary<string, stri
 
 /// <summary>Sve što razlikuje jedan salon od drugog. Menja se u salon.json, bez izmene koda.</summary>
 public record Salon(
-    string Naziv, string Adresa, string Telefon, int DanaUnapred, int NajviseAktivnih,
+    string Naziv, string Adresa, string Telefon, int DanaUnapred, int NajviseAktivnih, PravilaNagrada Nagrade,
     List<Usluga> Usluge, List<Frizer> Frizeri)
 {
     public static Salon Ucitaj(string putanja)
@@ -28,6 +31,9 @@ public record Salon(
         foreach (var u in salon.Usluge)
             if (u.Trajanje <= 0 || u.Trajanje % Vreme.Korak != 0)
                 throw new InvalidDataException($"Usluga {u.Id}: trajanje mora biti deljivo sa {Vreme.Korak}.");
+        var n = salon.Nagrade;
+        if (salon.NadjiUslugu(n.Usluga) is null || n.Pecata < 1 || n.PreporukaPopust is < 1 or > 100 || n.DrugarPopust is < 1 or > 100)
+            throw new InvalidDataException("Neispravna pravila nagrada.");
         foreach (var f in salon.Frizeri)
             foreach (var smena in f.RadnoVreme.Values)
             {

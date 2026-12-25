@@ -1,6 +1,7 @@
 package rs.naredu.app;
 
 import android.Manifest;
+import android.content.Intent;
 import android.os.Build;
 import androidx.core.app.NotificationManagerCompat;
 import com.getcapacitor.JSArray;
@@ -74,6 +75,13 @@ public class Obavestenja extends Plugin {
         } catch (JSONException e) {
             call.reject("Neispravan spisak podsetnika", e);
         }
+    }
+
+    @PluginMethod
+    public void podeli(PluginCall call) {
+        Intent slanje = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, call.getString("tekst", ""));
+        getActivity().startActivity(Intent.createChooser(slanje, null));
+        call.resolve();
     }
 
     static void javiTelefon(String token) {

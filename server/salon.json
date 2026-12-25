@@ -4,12 +4,13 @@
   "telefon": "011 000 0000",
   "danaUnapred": 30,
   "najviseAktivnih": 3,
+  "nagrade": { "usluga": "sisanje", "pecata": 5, "preporukaPopust": 50, "drugarPopust": 20 },
   "usluge": [
-    { "id": "sisanje", "naziv": "Šišanje", "opis": "Makaze ili mašinica, pranje na kraju", "trajanje": 30, "cena": 1200 },
+    { "id": "sisanje", "naziv": "Šišanje", "opis": "Makaze ili mašinica, pranje na kraju", "trajanje": 30, "cena": 1200, "pecat": true },
     { "id": "brada", "naziv": "Brada", "opis": "Oblikovanje i topli peškir", "trajanje": 30, "cena": 800 },
-    { "id": "sisanje-brada", "naziv": "Šišanje i brada", "opis": "Sve u jednom dolasku", "trajanje": 60, "cena": 1800 },
-    { "id": "decije", "naziv": "Dečije šišanje", "opis": "Do 12 godina", "trajanje": 30, "cena": 900 },
-    { "id": "masinica", "naziv": "Mašinica, jedna dužina", "opis": "Brzo i kratko", "trajanje": 15, "cena": 700 }
+    { "id": "sisanje-brada", "naziv": "Šišanje i brada", "opis": "Sve u jednom dolasku", "trajanje": 60, "cena": 1800, "pecat": true },
+    { "id": "decije", "naziv": "Dečije šišanje", "opis": "Do 12 godina", "trajanje": 30, "cena": 900, "pecat": true },
+    { "id": "masinica", "naziv": "Mašinica, jedna dužina", "opis": "Brzo i kratko", "trajanje": 15, "cena": 700, "pecat": true }
   ],
   "frizeri": [
     {

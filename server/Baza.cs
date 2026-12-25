@@ -4,23 +4,51 @@ using Npgsql;
 
 namespace NaRedu;
 
-public enum Status { Zakazan, OtkazaoKlijent, OtkazaoFrizer }
+public enum Status { Zakazan, OtkazaoKlijent, OtkazaoFrizer, NijeDosao }
 
 public class Klijent
 {
     public int Id { get; set; }
     public required string Ime { get; set; }
     public required string Telefon { get; set; }
-    public required string TokenHash { get; set; }
-    public string? PushToken { get; set; }
+    /// <summary>Null samo za probne naloge.</summary>
+    public string? Email { get; set; }
+    /// <summary>Kod koji klijent deli sa drugarima.</summary>
+    public required string Kod { get; set; }
+    public int? DoveoId { get; set; }
+    /// <summary>Ukupan broj poseta koje su donele pečat.</summary>
+    public int Pecata { get; set; }
 }
 
-public class FrizerSesija
+/// <summary>Prijava na jednom uređaju, klijenta ili frizera. U bazi je samo heš tokena.</summary>
+public class Sesija
 {
     public int Id { get; set; }
     public required string TokenHash { get; set; }
-    public required string FrizerId { get; set; }
+    public int? KlijentId { get; set; }
+    public string? FrizerId { get; set; }
     public DateTime Istice { get; set; }
+    public string? PushToken { get; set; }
+}
+
+public class PrijavniKod
+{
+    public required string Email { get; set; }
+    public required string KodHash { get; set; }
+    public DateTime Poslat { get; set; }
+    public int Pokusaja { get; set; }
+}
+
+public class Kupon
+{
+    public int Id { get; set; }
+    public int KlijentId { get; set; }
+    /// <summary>Zbog čega je dodeljen. Jedinstven je, pa ista zasluga ne može da donese dva kupona.</summary>
+    public required string Izvor { get; set; }
+    public int Popust { get; set; }
+    public required string UslugaId { get; set; }
+    /// <summary>Termin na kome je iskorišćen. Kad se termin otkaže, kupon ponovo važi.</summary>
+    public int? TerminId { get; set; }
 }
 
 public class Termin
@@ -35,6 +63,8 @@ public class Termin
     public int Trajanje { get; set; }
     public int Cena { get; set; }
     public Status Status { get; set; }
+    /// <summary>Termin je prošao i nagrade za njega su dodeljene.</summary>
+    public bool Obracunat { get; set; }
 
     /// <summary>Gde je termin bio pre nego što ga je frizer pomerio, dok klijent to ne vidi.</summary>
     public DateOnly? StariDan { get; set; }
@@ -69,7 +99,9 @@ public class Zauzeto
 public class Baza(DbContextOptions<Baza> opcije) : DbContext(opcije)
 {
     public DbSet<Klijent> Klijenti => Set<Klijent>();
-    public DbSet<FrizerSesija> Sesije => Set<FrizerSesija>();
+    public DbSet<Sesija> Sesije => Set<Sesija>();
+    public DbSet<PrijavniKod> Kodovi => Set<PrijavniKod>();
+    public DbSet<Kupon> Kuponi => Set<Kupon>();
     public DbSet<Termin> Termini => Set<Termin>();
     public DbSet<Blokada> Blokade => Set<Blokada>();
     public DbSet<Zauzeto> Zauzeto => Set<Zauzeto>();
@@ -78,8 +110,14 @@ public class Baza(DbContextOptions<Baza> opcije) : DbContext(opcije)
     {
         m.Entity<Zauzeto>().HasKey(z => new { z.FrizerId, z.Dan, z.Minut });
         m.Entity<Zauzeto>().HasIndex(z => z.TerminId);
-        m.Entity<Klijent>().HasIndex(k => k.TokenHash).IsUnique();
-        m.Entity<FrizerSesija>().HasIndex(s => s.TokenHash).IsUnique();
+        m.Entity<Klijent>().HasIndex(k => k.Email).IsUnique();
+        m.Entity<Klijent>().HasIndex(k => k.Kod).IsUnique();
+        m.Entity<Sesija>().HasIndex(s => s.TokenHash).IsUnique();
+        m.Entity<Sesija>().HasIndex(s => s.KlijentId);
+        m.Entity<PrijavniKod>().HasKey(k => k.Email);
+        m.Entity<Kupon>().HasIndex(k => k.Izvor).IsUnique();
+        m.Entity<Kupon>().HasIndex(k => k.KlijentId);
+        m.Entity<Termin>().HasIndex(t => t.KlijentId);
         m.Entity<Termin>().HasIndex(t => new { t.FrizerId, t.Dan });
         m.Entity<Blokada>().HasIndex(b => new { b.FrizerId, b.Dan });
     }

@@ -94,6 +94,20 @@ button { cursor: pointer; }
 .slovo { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--zelena); color: #fff;
   font-size: 1.4rem; font-weight: 700; }
 
+/* Nagrade: kartica je češalj, svaki zubac je jedna poseta */
+.kartica { padding: 20px; border-radius: 20px; background: var(--zelena); color: #fff; }
+.kartica h2 { margin: 0 0 18px; font-size: 1.4rem; text-wrap: balance; }
+.kartica p { margin: 18px 0 0; font-size: .9rem; color: #ffffffd0; }
+.zupci { display: flex; gap: 8px; padding-top: 12px; border-top: 12px solid var(--pozadina); border-radius: 6px 6px 0 0; }
+.zupci span { flex: 1; display: grid; align-items: end; justify-items: center; height: 74px; margin-top: -14px; padding-bottom: 8px; border-radius: 0 0 10px 10px;
+  background: #ffffff24; font-weight: 700; font-variant-numeric: tabular-nums; }
+.zupci .pun { background: var(--pozadina); color: var(--zelena); }
+.zupci .gratis { flex: 1.5; height: 92px; background: var(--koral); color: var(--mastilo); font-size: .9rem; }
+.kod { margin: 6px 0 0; padding: 14px; border: 2px dashed #849189; border-radius: 14px; text-align: center; font-size: 2.1rem; font-weight: 700;
+  letter-spacing: .16em; text-indent: .16em; user-select: all; }
+.kod + .dugme + .napomena { margin-top: 12px; }
+.kupon { margin: 0 0 18px; }
+
 /* Izbor dana i vremena */
 .mesec { margin: 0 0 6px; color: var(--tiho); }
 .mesec::first-letter { text-transform: uppercase; }

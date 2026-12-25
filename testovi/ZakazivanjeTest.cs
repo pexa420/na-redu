@@ -30,11 +30,24 @@ class LazniPush : IPush
     }
 }
 
+class LaznaPosta : IPosta
+{
+    public readonly ConcurrentQueue<(string Adresa, string Naslov, string Tekst)> Poslato = new();
+    public bool Radi => true;
+    public Task<bool> Posalji(string adresa, string naslov, string tekst)
+    {
+        Poslato.Enqueue((adresa, naslov, tekst));
+        return Task.FromResult(true);
+    }
+    public string Kod(string adresa) => Poslato.Last(m => m.Adresa == adresa.Trim().ToLowerInvariant() && m.Naslov.Contains("kod za prijavu")).Naslov[..6];
+}
+
 /// <summary>Pravi server u memoriji. Koristi SQLite, a na GitHub-u i Postgres kad je postavljen TEST_DATABASE_URL.</summary>
 class Server : WebApplicationFactory<Program>
 {
     public readonly Sat Sat = new();
     public readonly LazniPush Push = new();
+    public readonly LaznaPosta Posta = new();
     readonly string fajl = Path.Combine(Path.GetTempPath(), $"naredu-{Guid.NewGuid():N}.db");
     readonly string demo;
     readonly string postgres = "";
@@ -59,6 +72,7 @@ class Server : WebApplicationFactory<Program>
         {
             s.Replace(ServiceDescriptor.Singleton<TimeProvider>(Sat));
             s.Replace(ServiceDescriptor.Singleton<IPush>(Push));
+            s.Replace(ServiceDescriptor.Singleton<IPosta>(Posta));
         });
     }
 
@@ -73,10 +87,15 @@ class Server : WebApplicationFactory<Program>
         if (File.Exists(fajl)) File.Delete(fajl);
     }
 
-    public async Task<HttpClient> Klijent(string ime = "Pera")
+    public async Task<HttpClient> Klijent(string ime = "Pera", string? email = null, string? preporuka = null)
     {
         var http = CreateClient();
-        var odgovor = await http.PostAsJsonAsync("/api/klijent", new { ime, telefon = "060 123 4567" });
+        email ??= $"{Guid.NewGuid():N}@primer.rs";
+        (await http.PostAsJsonAsync("/api/prijava/kod", new { email })).EnsureSuccessStatusCode();
+        var kod = Posta.Kod(email);
+        var nov = await (await http.PostAsJsonAsync("/api/prijava", new { email, kod })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(nov.GetProperty("nov").GetBoolean());
+        var odgovor = await http.PostAsJsonAsync("/api/prijava", new { email, kod, ime, telefon = "060 123 4567", preporuka });
         odgovor.EnsureSuccessStatusCode();
         return Prijavljen(http, await odgovor.Content.ReadFromJsonAsync<JsonElement>());
     }
