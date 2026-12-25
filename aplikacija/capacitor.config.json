@@ -2,5 +2,5 @@
   "appId": "rs.naredu.app",
   "appName": "Na redu",
   "webDir": "www",
-  "android": { "backgroundColor": "#F2F4EF" }
+  "android": { "backgroundColor": "#12161D" }
 }

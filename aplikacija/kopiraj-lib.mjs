@@ -1,11 +1,15 @@
-// Kopira biblioteke i font u www/lib, jer aplikacija radi bez bundlera.
+// Kopira biblioteke i fontove u www/lib, jer aplikacija radi bez bundlera.
 import { cpSync, mkdirSync, rmSync } from 'node:fs';
 
 const out = 'www/lib/';
-const font = 'node_modules/@fontsource-variable/bricolage-grotesque/';
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 cpSync('node_modules/@capacitor/core/dist/index.js', out + 'capacitor-core.js');
-for (const deo of ['latin', 'latin-ext'])
-  cpSync(`${font}files/bricolage-grotesque-${deo}-wght-normal.woff2`, `${out}bricolage-${deo}.woff2`);
-cpSync(font + 'LICENSE', out + 'bricolage-LICENSE.txt');
+for (const [ime, paket] of [
+  ['sofia', 'sofia-sans'],
+  ['firma', 'sofia-sans-extra-condensed'],
+]) {
+  const izvor = `node_modules/@fontsource-variable/${paket}`;
+  for (const deo of ['latin', 'latin-ext']) cpSync(`${izvor}/files/${paket}-${deo}-wght-normal.woff2`, `${out}${ime}-${deo}.woff2`);
+  cpSync(`${izvor}/LICENSE`, `${out}${ime}-LICENSE.txt`);
+}

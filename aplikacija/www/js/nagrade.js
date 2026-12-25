@@ -15,7 +15,7 @@ export async function ekran({ salon }) {
   const jos = p.pecata - n.pecata;
 
   return `
-    <header class="vrh"><h1>Nagrade</h1></header>
+    <h1>Nagrade</h1>
     <section class="kartica" aria-label="Kartica: ${n.pecata} od ${p.pecata} poseta">
       <h2>${jos === 1 ? 'Još jedna poseta do besplatnog šišanja' : `Još ${jos} do besplatnog šišanja`}</h2>
       <div class="zupci" aria-hidden="true">
@@ -53,23 +53,19 @@ export const akcije = {
   },
 };
 
-// ---- Prijava mejlom: adresa → kod → ime (samo prvi put) ----
+// ---- Prijava: adresa → kod → ime. Google zamenjuje prva dva koraka, a ime se traži samo prvi put. ----
 
 let prijava = {};
 
-export function otvoriPrijavu(salon) {
+export function otvoriPrijavu() {
   prijava = {};
   otvoriList(`
-    <h2 id="list-naslov">Prijavi se</h2>
-    ${salon.probni ? `
-      <button class="dugme" data-akcija="gost">Isprobaj odmah, bez naloga</button>
-      <p class="napomena">Dobijaš probni nalog sa nekoliko ranijih poseta, da odmah vidiš i nagrade.</p>` : ''}
-    ${salon.mejl ? `
-      <form data-forma="mejl">
-        <label>Mejl<input name="email" type="email" autocomplete="email" inputmode="email" required></label>
-        <p class="napomena">Na mejl ti stižu kod za prijavu i obaveštenja o terminima. Lozinka nije potrebna.</p>
-        <button class="dugme ${salon.probni ? 'tiho' : ''}">Pošalji mi kod</button>
-      </form>` : ''}`);
+    <h2 id="list-naslov">Prijavi se mejlom</h2>
+    <form data-forma="mejl">
+      <label>Mejl<input name="email" type="email" autocomplete="email" inputmode="email" required></label>
+      <p class="napomena">Na mejl ti stižu kod za prijavu i obaveštenja o terminima. Lozinka nije potrebna.</p>
+      <button class="dugme">Pošalji mi kod</button>
+    </form>`);
 }
 
 const korakKod = () => otvoriList(`
@@ -80,10 +76,10 @@ const korakKod = () => otvoriList(`
     <button class="dugme">Prijavi se</button>
   </form>`);
 
-const korakIme = (salon) => otvoriList(`
+const korakIme = (salon, ime) => otvoriList(`
   <h2 id="list-naslov">Još samo ime</h2>
   <form data-forma="ime">
-    <label>Ime<input name="ime" autocomplete="given-name" minlength="2" maxlength="40" required></label>
+    <label>Ime<input name="ime" autocomplete="given-name" value="${esc(ime)}" minlength="2" maxlength="40" required></label>
     ${salon.probni
       ? '<p class="napomena">Ovo je probni salon. Ime vide i drugi koji ga isprobavaju, pa može i izmišljeno. Mejl ne vidi niko.</p>'
       : '<label>Broj telefona<input name="telefon" type="tel" autocomplete="tel" required></label>'}
@@ -104,13 +100,18 @@ export const forme = {
     return zavrsi(await api('/prijava', { telo: prijava }), salon);
   },
   async ime(polja, salon) {
-    return zavrsi(await api('/prijava', { telo: { ...prijava, ...polja } }), salon);
+    return zavrsi(await api(prijava.google ? '/prijava/google' : '/prijava', { telo: { ...prijava, ...polja } }), salon);
   },
 };
 
+export async function google(potvrda, salon) {
+  prijava = { google: potvrda };
+  return zavrsi(await api('/prijava/google', { telo: prijava }), salon);
+}
+
 function zavrsi(odgovor, salon) {
   if (!odgovor.nov) return odgovor;
-  korakIme(salon);
+  korakIme(salon, odgovor.ime);
   return null;
 }
 

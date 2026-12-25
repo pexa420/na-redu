@@ -19,3 +19,5 @@ services:
         sync: false
       - key: POSTA_OD
         sync: false
+      - key: GOOGLE_KLIJENT
+        sync: false

@@ -2,7 +2,7 @@
 
 Android aplikacija za zakazivanje u berbernici. Klijent bira uslugu, frizera i slobodan termin, a frizer vodi raspored sa svog telefona. Kad frizer pomeri termin, klijentu odmah stiže obaveštenje, a podsetnik se sam pomera na novo vreme. Posete donose besplatno šišanje, a preporuke popust.
 
-*An Android booking app for a barbershop with a C# / ASP.NET Core server. Double bookings are prevented by a database key, and reminders move by themselves when the barber reschedules. Passwordless email login, loyalty card and referral coupons. UI in Serbian.*
+*An Android booking app for a barbershop with a C# / ASP.NET Core server. Double bookings are prevented by a database key, and reminders move by themselves when the barber reschedules. Google or passwordless email login, loyalty card and referral coupons. UI in Serbian.*
 
 | Početak | Klijent | Nagrade | Frizer |
 |---|---|---|---|
@@ -13,7 +13,7 @@ Salon je izmišljen, kao i termini u njemu. Naziv, usluge, cene, frizeri, radno 
 ## Šta zna
 
 **Klijent**
-- prijavljuje se mejlom i kodom iz mejla, bez lozinke, a na mejl mu stižu i sve promene termina
+- prijavljuje se Google nalogom ili kodom iz mejla, bez lozinke, a na mejl mu stižu i sve promene termina
 - bira uslugu, frizera, dan i vreme, a vidi samo ono što je stvarno slobodno
 - dobija podsetnik dva sata pre termina, i bez interneta
 - dobija obaveštenje kad frizer pomeri ili otkaže termin
@@ -36,7 +36,7 @@ Salon je izmišljen, kao i termini u njemu. Naziv, usluge, cene, frizeri, radno 
 
 **Nagrada se dobija samo za posetu koja se desila.** Termin se obračunava dva sata posle kraja, ako nije otkazan i ako frizer nije označio da klijent nije došao. Svaki kupon ima jedinstven izvor (na primer *preporuka:42*), pa ista zasluga ne može da donese dva kupona ni kad se obračun pokrene više puta odjednom. Kad se termin otkaže, iskorišćen kupon ponovo važi. [Testovi za nagrade](testovi/NagradeTest.cs)
 
-**Prijava nema lozinku koja može da procuri.** Kod iz mejla važi 10 minuta, jednom i uz najviše pet pokušaja, a u bazi su samo heševi koda i prijave.
+**Prijava nema lozinku koja može da procuri.** Kod iz mejla važi 10 minuta, jednom i uz najviše pet pokušaja, a u bazi su samo heševi koda i prijave. Prijava preko Google-a otvara isti nalog kao i mejl, ali samo kad Google garantuje da je adresa i dalje njegova (Gmail ili firma na Google-u). Potpis, rok i namenu Google-ove potvrde proverava server ([Google.cs](server/Google.cs)).
 
 **Vreme je uvek beogradsko**, bez obzira na to gde server radi. Telefon dobija tačan trenutak, pa podsetnik radi i u drugoj vremenskoj zoni.
 
@@ -80,8 +80,11 @@ powershell -File napravi-apk.ps1
 | `DATABASE_URL` | Postgres adresa; bez nje se koristi SQLite |
 | `FIREBASE_KLJUC` | sadržaj JSON ključa Firebase servisnog naloga; bez njega nema push obaveštenja |
 | `BREVO_KLJUC`, `POSTA_OD` | API ključ servisa Brevo i potvrđena adresa pošiljaoca; bez njih nema prijave mejlom |
+| `GOOGLE_KLIJENT` | javna oznaka (*Client ID* tipa *Web application*) iz Google Cloud konzole; bez nje dugme javlja da prijava nije podešena |
 | `POSTA=konzola` | samo za rad na računaru: mejlovi se ispisuju u konzoli |
 | `LOZINKA_MARKO`, `LOZINKA_JELENA`... | lozinka za svakog frizera kad `DEMO` nije uključen |
+
+Za Google prijavu se u istom Google Cloud projektu prave dve oznake: *Web application* (kao *redirect URI* upisuje se adresa servera sa kosom crtom na kraju) i *Android* (paket `rs.naredu.app` i SHA-1 ključa kojim je APK potpisan). Tajni ključ nije potreban.
 
 Za push u aplikaciji potreban je i `aplikacija/android/app/google-services.json` iz Firebase konzole. Nijedan od ta dva fajla nije u ovom repozitorijumu.
 

@@ -41,6 +41,10 @@ public class Zakazivanje(Baza baza, Salon salon, TimeProvider sat, Obavestavanje
     {
         Proveri(frizer, usluga.Trajanje, dan, minut);
         var (danas, sada) = Vreme.Sada(sat);
+        // Ponovljen zahtev (odgovor se izgubio dok se server budio) vraća isti termin umesto „zauzeto“.
+        Task<Termin?> VecZakazan() => baza.Termini.AsNoTracking().FirstOrDefaultAsync(t => t.KlijentId == klijentId && t.Status == Status.Zakazan
+            && t.FrizerId == frizer.Id && t.UslugaId == usluga.Id && t.Dan == dan && t.Minut == minut);
+        if (await VecZakazan() is { } raniji) return raniji;
         var aktivnih = await baza.Termini.CountAsync(t => t.KlijentId == klijentId && t.Status == Status.Zakazan
             && (t.Dan > danas || (t.Dan == danas && t.Minut > sada)));
         if (aktivnih >= salon.NajviseAktivnih)
@@ -54,7 +58,14 @@ public class Zakazivanje(Baza baza, Salon salon, TimeProvider sat, Obavestavanje
         };
         baza.Termini.Add(termin);
         await baza.SaveChangesAsync();
-        await Zauzmi(frizer.Id, dan, minut, usluga.Trajanje, terminId: termin.Id);
+        try { await Zauzmi(frizer.Id, dan, minut, usluga.Trajanje, terminId: termin.Id); }
+        catch (Odbijeno)
+        {
+            // Oba zahteva su stigla u istom trenutku, pa je mesto možda zauzeo prvi od njih.
+            await tx.RollbackAsync();
+            if (await VecZakazan() is { } istovremeni) return istovremeni;
+            throw;
+        }
         if (kuponId is not null) termin.Cena = await IskoristiKupon(klijentId, kuponId.Value, termin.Id, usluga);
         await tx.CommitAsync();
 

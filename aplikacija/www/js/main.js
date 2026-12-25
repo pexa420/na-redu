@@ -3,7 +3,7 @@ import * as frizer from './frizer.js';
 import * as klijent from './klijent.js';
 import * as nagrade from './nagrade.js';
 import * as telefon from './telefon.js';
-import { esc, poruka, zatvoriList, ZNAK } from './zajednicko.js';
+import { G, esc, ikona, poruka, zatvoriList } from './zajednicko.js';
 
 const ekran = document.getElementById('ekran');
 const traka = document.getElementById('traka');
@@ -53,7 +53,7 @@ async function crtaj({ sveze = false } = {}) {
 
     traka.hidden = !u;
     traka.innerHTML = u ? TRAKA[u].map(([id, ime]) =>
-      `<a href="#/${id}" ${put[0] === id ? 'aria-current="page"' : ''}>${ime}</a>`).join('') : '';
+      `<a href="#/${id}" ${put[0] === id ? 'aria-current="page"' : ''}>${ikona(id)}${ime}</a>`).join('') : '';
   } catch (g) {
     if (redni !== crtanje) return;
     if (g.kod === 401) return crtaj(); // prijava je istekla, a api() ju je već obrisao
@@ -67,21 +67,30 @@ async function crtaj({ sveze = false } = {}) {
 }
 
 const dobrodoslica = () => `
-  <section class="dobrodoslica">
-    ${ZNAK}
-    <h1>Zakaži, pa dođi kad si na redu.</h1>
-    <div class="cesalj" aria-hidden="true"></div>
-    <p>${esc(salon.naziv)}<br>${esc(salon.adresa)}</p>
-    <button class="dugme svetlo" data-akcija="uloga-klijent">Zakaži termin</button>
-    <button class="dugme providno" data-akcija="uloga-frizer">Ulaz za frizere</button>
-    ${salon.probni ? '<p class="napomena">Probni salon: isprobaj obe strane, ništa nije stvarno.</p>' : ''}
+  <section class="dobrodoslica sisanje">
+    <h1>Dođi kad si na redu.</h1>
+    <p>${esc(salon.naziv)}, ${esc(salon.adresa)}</p>
+    ${nalog.klijent ? '<button class="dugme" data-akcija="uloga-klijent">Nastavi kao klijent</button>' : `
+      <button class="dugme google" data-akcija="google">${G}Nastavi preko Google-a</button>
+      ${salon.mejl ? '<button class="dugme tiho" data-akcija="mejl">Nastavi mejlom</button>' : ''}`}
+    <div class="sporedno">
+      ${salon.probni && !nalog.klijent ? '<button class="malo" data-akcija="gost">Razgledaj kao gost</button>' : ''}
+      <button class="malo" data-akcija="uloga-frizer">Ulaz za frizere</button>
+    </div>
+    ${salon.probni ? '<p class="napomena">Ovo je probni salon, ništa nije stvarno.</p>' : ''}
   </section>`;
 
 function udji(kao) {
   nalog.uloga = kao;
   sacuvajNalog();
+  if (kao === 'klijent') telefon.prijavi(); // nova prijava ima novu sesiju, pa server mora ponovo da čuje za telefon
   if (list.open) zatvoriList();
   idi(`#/${POCETNI[kao]}`);
+}
+
+async function prijaviGoogle(potvrda) {
+  const prijavljen = await nagrade.google(potvrda, salon);
+  if (prijavljen) { nalog.klijent = prijavljen; udji('klijent'); }
 }
 
 function idi(kuda) {
@@ -93,7 +102,12 @@ const opsteAkcije = {
   zatvori: zatvoriList,
   ponovo: () => crtaj({ sveze: true }),
   idi: ({ kuda }) => { zatvoriList(); idi(kuda); },
-  'uloga-klijent': () => (nalog.klijent ? udji('klijent') : nagrade.otvoriPrijavu(salon)),
+  'uloga-klijent': () => udji('klijent'),
+  mejl: nagrade.otvoriPrijavu,
+  google: async () => {
+    const potvrda = await telefon.google(salon.google);
+    if (potvrda) await prijaviGoogle(potvrda);
+  },
   'uloga-frizer': () => (nalog.frizer ? udji('frizer') : frizer.prijavaFrizera(salon)),
   gost: async () => { nalog.klijent = await nagrade.gost(); udji('klijent'); },
   'odjavi-frizera': () => odjavi('frizer'),
@@ -106,7 +120,7 @@ const opsteAkcije = {
 };
 
 function odjavi(kao) {
-  if (kao === 'klijent') telefon.podsetnici([]);
+  if (kao === 'klijent') { telefon.podsetnici([]); telefon.odjaviGoogle(); }
   delete nalog[kao];
   delete nalog.uloga;
   sacuvajNalog();
@@ -178,5 +192,20 @@ const osveziTiho = () => {
 document.addEventListener('visibilitychange', osveziTiho);
 setInterval(osveziTiho, 30000);
 
-telefon.pokreni(osveziTiho);
-crtaj();
+/** Roleta stoji dok se podaci ne učitaju, pa se podigne. Kratko se vidi i kad je sve odmah spremno. */
+async function podigniRoletu() {
+  const roleta = document.getElementById('roleta');
+  await new Promise((r) => setTimeout(r, 1500 - performance.now()));
+  roleta.classList.add('gore');
+  setTimeout(() => roleta.remove(), 1000);
+}
+
+async function pocni() {
+  telefon.pokreni(osveziTiho);
+  const { potvrda, greska: tekst } = telefon.povratakSaGooglea();
+  await crtaj();
+  if (potvrda && salon) await prijaviGoogle(potvrda).catch(greska);
+  else if (tekst) poruka(tekst, 6000);
+  await podigniRoletu();
+}
+pocni();

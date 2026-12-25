@@ -35,6 +35,8 @@ if (cfg["BREVO_KLJUC"] is { Length: > 0 } brevo && cfg["POSTA_OD"] is { Length: 
 else
     builder.Services.AddSingleton<IPosta>(s => new BezPoste(cfg["POSTA"] == "konzola", s.GetRequiredService<ILogger<BezPoste>>()));
 
+builder.Services.AddSingleton<IGoogle>(s => new GooglePrijava(cfg["GOOGLE_KLIJENT"]?.Trim() ?? "", s.GetRequiredService<ILogger<GooglePrijava>>()));
+
 builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase)));
 // Aplikacija u telefonu ima svoje poreklo (https://localhost). Prijava ide kroz zaglavlje, ne kroz kolačiće.
@@ -88,11 +90,11 @@ app.UseRateLimiter();
 
 var api = app.MapGroup("/api");
 
-api.MapGet("/salon", async (Demo demo, TimeProvider sat, IPosta posta) =>
+api.MapGet("/salon", async (Demo demo, TimeProvider sat, IPosta posta, IGoogle google) =>
 {
     if (probni) await demo.Dopuni();
     var (danas, sada) = Vreme.Sada(sat);
-    return new { probni, mejl = posta.Radi, salon.Nagrade, danas, sada, korak = Vreme.Korak, salon.Naziv, salon.Adresa, salon.Telefon, salon.Usluge, salon.Frizeri };
+    return new { probni, mejl = posta.Radi, google = google.KlijentId, salon.Nagrade, danas, sada, korak = Vreme.Korak, salon.Naziv, salon.Adresa, salon.Telefon, salon.Usluge, salon.Frizeri };
 });
 
 api.MapGet("/slobodno", async (string frizer, string usluga, Zakazivanje z) =>
@@ -108,6 +110,12 @@ api.MapPost("/prijava", async (NovaPrijava p, Nalozi nalozi) =>
     await nalozi.Prijavi(p.Email, p.Kod, p.Ime, p.Telefon, p.Preporuka, trebaTelefon: !probni) is var (token, klijent)
         ? Results.Ok(new { token, klijent.Ime })
         : Results.Ok(new { nov = true })).RequireRateLimiting("prijava");
+
+api.MapPost("/prijava/google", async (NovaPrijava p, Nalozi nalozi) =>
+{
+    var (token, ime) = await nalozi.PrijaviGoogle(p.Google, p.Ime, p.Telefon, p.Preporuka, trebaTelefon: !probni);
+    return token is null ? Results.Ok(new { nov = true, ime }) : Results.Ok(new { token, ime });
+}).RequireRateLimiting("prijava");
 
 if (probni)
     api.MapPost("/gost", async (NovaPrijava p, Nalozi nalozi, Demo demo, Baza baza, Nagrade nagrade) =>
@@ -286,7 +294,7 @@ static async Task<Sesija?> NadjiSesiju(HttpContext c)
         .FirstOrDefaultAsync(s => s.TokenHash == hash && s.Istice > sada);
 }
 
-record NovaPrijava(string? Email, string? Kod, string? Ime, string? Telefon, string? Preporuka);
+record NovaPrijava(string? Email, string? Kod, string? Ime, string? Telefon, string? Preporuka, string? Google);
 record NoviTermin(string Frizer, string Usluga, DateOnly Dan, int Minut, int? Kupon);
 record NovoVreme(DateOnly Dan, int Minut);
 record NovaPauza(DateOnly Dan, int Od, int Do, bool CeoDan);

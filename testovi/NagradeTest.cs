@@ -59,6 +59,74 @@ public class NaloziTest : Osnova
         Assert.Equal(HttpStatusCode.BadRequest, (await Prijava(new { email, kod })).StatusCode);
     }
 
+    [Fact]
+    public async Task Isti_zahtev_vise_puta_odjednom_zakazuje_jedan_termin()
+    {
+        var k = await server.Klijent("Pera", "pera@primer.rs");
+        var odgovori = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => Zakazi(k, 600)));
+        var ids = await Task.WhenAll(odgovori.Select(Id));
+        Assert.Single(ids.Distinct());
+        Assert.Single((await k.GetFromJsonAsync<JsonElement>("/api/moji/termini")).EnumerateArray());
+        Assert.Single(server.Posta.Poslato, m => m.Naslov == "Termin je zakazan");
+    }
+
+    Task<HttpResponseMessage> Google(object telo) => server.CreateClient().PostAsJsonAsync("/api/prijava/google", telo);
+
+    [Fact]
+    public async Task Google_i_mejl_sa_istom_adresom_otvaraju_isti_nalog()
+    {
+        var mejlom = await server.Klijent("Pera", "pera@gmail.com");
+        (await Zakazi(mejlom, 600)).EnsureSuccessStatusCode();
+        server.Google.Osobe["pera"] = new("Pera@Gmail.com", "Petar", Sigurna: true);
+
+        var odgovor = await (await Google(new { google = "pera" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Pera", odgovor.GetProperty("ime").GetString());
+        var googlom = server.CreateClient();
+        googlom.DefaultRequestHeaders.Authorization = new("Bearer", odgovor.GetProperty("token").GetString());
+        Assert.Equal(1, (await googlom.GetFromJsonAsync<JsonElement>("/api/moji/termini")).GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Prvi_put_preko_Googla_nalog_nastaje_tek_kad_stigne_ime()
+    {
+        server.Google.Osobe["mika"] = new("mika@gmail.com", "Mika", Sigurna: true);
+        var prvi = await (await Google(new { google = "mika" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(prvi.GetProperty("nov").GetBoolean());
+        Assert.Equal("Mika", prvi.GetProperty("ime").GetString());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Google(new { google = "mika", ime = "Mika", telefon = "0601234567", preporuka = "NEMA99" })).StatusCode);
+        var drugi = await (await Google(new { google = "mika", ime = "Mika", telefon = "0601234567" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(string.IsNullOrEmpty(drugi.GetProperty("token").GetString()));
+    }
+
+    [Fact]
+    public async Task Google_ne_moze_da_otvori_nalog_ako_adresa_nije_sigurno_njegova()
+    {
+        await server.Klijent("Pera", "pera@firma.rs");
+        server.Google.Osobe["tudja"] = new("pera@firma.rs", "Pera", Sigurna: false);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Google(new { google = "tudja" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Google(new { google = "lazna" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Google(new { })).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("pera@gmail.com", true, null, true)]
+    [InlineData("pera@firma.rs", true, "firma.rs", true)]
+    [InlineData("pera@firma.rs", true, null, false)]
+    [InlineData("pera@gmail.com", false, null, false)]
+    [InlineData("pera@gmail.com.lazno.rs", true, null, false)]
+    public void Google_adresa_je_sigurna_samo_kad_je_vodi_Google(string email, bool potvrdjena, string? firma, bool sigurna) =>
+        Assert.Equal(sigurna, GoogleOsoba.JeSigurna(email, potvrdjena, firma));
+
+    [Fact]
+    public async Task Prava_provera_odbija_izmisljenu_potvrdu()
+    {
+        var log = Microsoft.Extensions.Logging.Abstractions.NullLogger<GooglePrijava>.Instance;
+        Assert.Null(await new GooglePrijava("oznaka", log).Proveri("nije.prava.potvrda"));
+        Assert.Null(await new GooglePrijava("oznaka", log).Proveri(""));
+        await Assert.ThrowsAsync<Odbijeno>(() => new GooglePrijava("", log).Proveri("bilo.sta.ovde"));
+    }
+
     [Theory]
     [InlineData("nije-mejl")]
     [InlineData("a@b")]
@@ -159,6 +227,8 @@ public class NagradeTest : Osnova
         var kupon = Assert.Single(Kuponi(nalog));
         Assert.Equal((100, "pecati"), (kupon.Popust, kupon.Vrsta));
         Assert.Contains(server.Posta.Poslato, m => m.Naslov == "Imaš besplatno šišanje");
+        Assert.Equal(0, await Cena(await SaKuponom(k, 600, kupon.Id)));
+        // Isti zahtev još jednom (odgovor se izgubio): isti termin i ista cena, a ne „zauzeto“.
         Assert.Equal(0, await Cena(await SaKuponom(k, 600, kupon.Id)));
     }
 

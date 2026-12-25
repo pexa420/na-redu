@@ -42,12 +42,20 @@ class LaznaPosta : IPosta
     public string Kod(string adresa) => Poslato.Last(m => m.Adresa == adresa.Trim().ToLowerInvariant() && m.Naslov.Contains("kod za prijavu")).Naslov[..6];
 }
 
+class LazniGoogle : IGoogle
+{
+    public readonly Dictionary<string, GoogleOsoba> Osobe = [];
+    public string KlijentId => "probna-oznaka";
+    public Task<GoogleOsoba?> Proveri(string potvrda) => Task.FromResult(Osobe.GetValueOrDefault(potvrda));
+}
+
 /// <summary>Pravi server u memoriji. Koristi SQLite, a na GitHub-u i Postgres kad je postavljen TEST_DATABASE_URL.</summary>
 class Server : WebApplicationFactory<Program>
 {
     public readonly Sat Sat = new();
     public readonly LazniPush Push = new();
     public readonly LaznaPosta Posta = new();
+    public readonly LazniGoogle Google = new();
     readonly string fajl = Path.Combine(Path.GetTempPath(), $"naredu-{Guid.NewGuid():N}.db");
     readonly string demo;
     readonly string postgres = "";
@@ -73,6 +81,7 @@ class Server : WebApplicationFactory<Program>
             s.Replace(ServiceDescriptor.Singleton<TimeProvider>(Sat));
             s.Replace(ServiceDescriptor.Singleton<IPush>(Push));
             s.Replace(ServiceDescriptor.Singleton<IPosta>(Posta));
+            s.Replace(ServiceDescriptor.Singleton<IGoogle>(Google));
         });
     }
 

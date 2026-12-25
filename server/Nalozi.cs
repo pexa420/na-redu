@@ -5,8 +5,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace NaRedu;
 
-/// <summary>Prijava mejlom, bez lozinke: ko može da pročita kod iz mejla, taj je vlasnik naloga.</summary>
-public class Nalozi(Baza baza, Salon salon, TimeProvider sat, IPosta posta)
+/// <summary>
+/// Prijava bez lozinke: ko može da pročita kod iz mejla, ili mu Google potvrdi istu adresu, taj je vlasnik naloga.
+/// </summary>
+public class Nalozi(Baza baza, Salon salon, TimeProvider sat, IPosta posta, IGoogle google)
 {
     const int NajvisePokusaja = 5;
     static readonly TimeSpan KodVazi = TimeSpan.FromMinutes(10);
@@ -55,17 +57,40 @@ public class Nalozi(Baza baza, Salon salon, TimeProvider sat, IPosta posta)
         await using var tx = await baza.Database.BeginTransactionAsync();
         if (await baza.Kodovi.Where(k => k.Email == adresa && k.KodHash == hash).ExecuteDeleteAsync() == 0)
             throw new Odbijeno(400, "Kod je već iskorišćen.");
-        if (klijent is null)
-        {
-            klijent = Novi(ime, telefon, trebaTelefon);
-            klijent.Email = adresa;
-            baza.Klijenti.Add(klijent);
-            await baza.SaveChangesAsync();
-            if (!string.IsNullOrWhiteSpace(preporuka)) await Preporuci(klijent.Id, preporuka);
-        }
+        klijent ??= await Napravi(adresa, ime, telefon, preporuka, trebaTelefon);
         var token = await NovaSesija(klijentId: klijent.Id);
         await tx.CommitAsync();
         return (token, klijent);
+    }
+
+    /// <summary>Isti nalog kao kod prijave mejlom, jer ga određuje adresa. Bez tokena u odgovoru znači da nalog ne postoji i da treba poslati ime.</summary>
+    public async Task<(string? Token, string? Ime)> PrijaviGoogle(string? potvrda, string? ime, string? telefon, string? preporuka, bool trebaTelefon)
+    {
+        var osoba = await google.Proveri(potvrda ?? "") ?? throw new Odbijeno(400, "Google prijava je istekla. Probaj ponovo.");
+        // Tuđa adresa se na Google-u potvrđuje samo jednom, pa je mogla da promeni vlasnika.
+        if (!osoba.Sigurna) throw new Odbijeno(400, "Za ovu adresu nastavi mejlom, da potvrdiš da je tvoja.");
+
+        // shortcut: nalog određuje adresa, a ne Google-ov broj korisnika; dodati ga ako salon dobije klijente sa adresama firmi.
+        var adresa = Adresa(osoba.Email);
+        var klijent = await baza.Klijenti.FirstOrDefaultAsync(k => k.Email == adresa);
+        if (klijent is null && ime is null) return (null, osoba.Ime);
+
+        await using var tx = await baza.Database.BeginTransactionAsync();
+        klijent ??= await Napravi(adresa, ime, telefon, preporuka, trebaTelefon);
+        var token = await NovaSesija(klijentId: klijent.Id);
+        await tx.CommitAsync();
+        return (token, klijent.Ime);
+    }
+
+    async Task<Klijent> Napravi(string adresa, string? ime, string? telefon, string? preporuka, bool trebaTelefon)
+    {
+        var klijent = Novi(ime, telefon, trebaTelefon);
+        klijent.Email = adresa;
+        baza.Klijenti.Add(klijent);
+        try { await baza.SaveChangesAsync(); }
+        catch (DbUpdateException e) when (Baza.VecPostoji(e)) { throw new Odbijeno(409, "Nalog je upravo napravljen. Prijavi se ponovo."); }
+        if (!string.IsNullOrWhiteSpace(preporuka)) await Preporuci(klijent.Id, preporuka);
+        return klijent;
     }
 
     /// <summary>Probni nalog bez mejla, da aplikacija može odmah da se isproba.</summary>
