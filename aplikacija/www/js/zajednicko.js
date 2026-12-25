@@ -7,6 +7,8 @@ const KRATKO = ['ned', 'pon', 'uto', 'sre', 'čet', 'pet', 'sub'];
 const DUGO = ['nedelja', 'ponedeljak', 'utorak', 'sreda', 'četvrtak', 'petak', 'subota'];
 const MESECI = ['januar', 'februar', 'mart', 'april', 'maj', 'jun', 'jul', 'avgust', 'septembar', 'oktobar', 'novembar', 'decembar'];
 
+export const DANI = [...DUGO.slice(1), DUGO[0]]; // nedelja počinje ponedeljkom
+
 const datum = (iso) => { const [g, m, d] = iso.split('-').map(Number); return new Date(g, m - 1, d, 12); };
 export const pomeriDan = (iso, za) => {
   const d = datum(iso);
@@ -21,6 +23,9 @@ export function danDugo(iso, danas) {
   if (iso === pomeriDan(danas, 1)) return 'sutra';
   return `${DUGO[datum(iso).getDay()]}, ${danBroj(iso)}. ${mesec(iso)}`;
 }
+
+/** Kratko, za dugmad i kartice: danas, sutra, sre 30. dec */
+export const danSrednje = (iso, danas) => (iso <= pomeriDan(danas, 1) ? danDugo(iso, danas) : `${danKratko(iso)} ${danBroj(iso)}. ${mesec(iso).slice(0, 3)}`);
 
 const elPoruka = document.getElementById('poruka');
 const elList = document.getElementById('list');
@@ -54,26 +59,21 @@ export function potvrda({ naslov, tekst, dugme, akcija, id }) {
     <button class="dugme tiho" data-akcija="zatvori">Nazad</button>`);
 }
 
+const MALO = 5;
+
 /** Dani koji dolaze i slobodna vremena. Isti je kad klijent zakazuje i kad frizer pomera termin. */
 export function birac(slobodno, dan, minut, danas) {
-  const dani = Object.keys(slobodno);
-  const najvise = Math.max(...dani.map((d) => slobodno[d].length));
-  const praznih = (datum(dani[0]).getDay() + 6) % 7; // nedelja počinje ponedeljkom
   const grupa = (naslov, lista) => !lista.length ? '' : `
     <h3>${naslov}</h3>
     <div class="vremena">${lista.map((m) => `
       <button data-akcija="minut" data-minut="${m}" aria-pressed="${m === minut}">${vreme(m)}</button>`).join('')}</div>`;
   return `
-    <div class="mreza" role="group" aria-label="Dan">
-      ${['pon', 'uto', 'sre', 'čet', 'pet', 'sub', 'ned'].map((d) => `<span aria-hidden="true">${d}</span>`).join('')}
-      ${dani.map((d, i) => {
-        const n = slobodno[d].length;
-        return `<button data-akcija="dan" data-dan="${d}" aria-pressed="${d === dan}" ${n ? '' : 'disabled'}
-          style="--slobodno:${Math.round((n / najvise) * 100)}%${i ? '' : `;grid-column:${praznih + 1}`}"
-          aria-label="${danDugo(d, danas)}, slobodnih vremena: ${n}">${!i || danBroj(d) === 1 ? `<small>${mesec(d).slice(0, 3)}</small>` : ''}${danBroj(d)}</button>`;
-      }).join('')}
-    </div>
-    <p class="legenda">Duža crta znači više slobodnih termina.</p>
+    <div class="dani" role="group" aria-label="Dan">${Object.keys(slobodno).map((d) => {
+      const n = slobodno[d].length;
+      return `<button data-akcija="dan" data-dan="${d}" aria-pressed="${d === dan}" ${n ? '' : 'disabled'} aria-label="${danDugo(d, danas)}, slobodnih vremena: ${n}">
+        <span>${d === danas ? 'danas' : danKratko(d)}</span><b>${danBroj(d)}</b><small ${n && n <= MALO ? 'class="malo-mesta"' : ''}>${n && n <= MALO ? `još ${n}` : mesec(d).slice(0, 3)}</small></button>`;
+    }).join('')}</div>
+    <p class="izabrano">${danDugo(dan, danas)}</p>
     ${grupa('Pre podne', slobodno[dan].filter((m) => m < 720))}${grupa('Po podne', slobodno[dan].filter((m) => m >= 720))}`;
 }
 
@@ -93,6 +93,7 @@ const IKONE = {
   nagrade: '<rect x="3.5" y="8" width="17" height="4.5" rx="1"/><path d="M5 12.5v8h14v-8M12 8v12.5M12 8C9 8 7 6.8 7 5.2 7 2.6 11 2.8 12 8ZM12 8c3 0 5-1.2 5-2.8C17 2.6 13 2.8 12 8Z"/>',
   salon: '<path d="M3.5 11 12 3.5 20.5 11M6 9v11.5h12V9M10 20.5v-6h4v6"/>',
   nalog: '<circle cx="12" cy="8" r="4"/><path d="M4 20.5c.6-4 3.7-6 8-6s7.4 2 8 6"/>',
+  kvacica: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   odjava: '<path d="M14.5 7.5V4h-10v16h10v-3.5M9.5 12h11M17 8.5l3.5 3.5-3.5 3.5"/>',
   kanta: '<path d="M4 6.5h16M9 6.5V3.5h6v3M6 6.5l1 14h10l1-14M10 10.5v6M14 10.5v6"/>',
 };

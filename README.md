@@ -10,11 +10,12 @@ Android aplikacija za zakazivanje u berbernici. Klijent bira uslugu, frizera i s
 |---|---|---|---|
 | ![Početni ekran](slike/pocetak.jpg) | ![Pomeren termin](slike/klijent.jpg) | ![Kartica i kuponi](slike/nagrade.jpg) | ![Raspored za dan](slike/frizer.jpg) |
 
-Salon je izmišljen, kao i termini u njemu. Naziv, usluge, cene, frizeri, radno vreme i pravila nagrada menjaju se u [salon.json](server/salon.json), bez izmene koda.
+Salon je izmišljen. Naziv, usluge, cene, frizeri, radno vreme i pravila nagrada menjaju se u [salon.json](server/salon.json), bez izmene koda.
 
 ## Šta zna
 
 **Klijent**
+- još pre prijave vidi cene i prvo slobodno mesto kod svakog frizera, a dodir vodi pravo na taj termin
 - prijavljuje se Google nalogom ili kodom iz mejla, bez lozinke, a na mejl mu stižu i sve promene termina
 - bira uslugu, frizera, dan i vreme, a vidi samo ono što je stvarno slobodno
 - dobija podsetnik dva sata pre termina, i bez interneta

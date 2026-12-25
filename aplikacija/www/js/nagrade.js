@@ -1,9 +1,16 @@
 import { adresaSajta, api } from './api.js';
 import * as telefon from './telefon.js';
-import { esc, otvoriList, potvrda, poruka, zatvoriList } from './zajednicko.js';
+import { esc, ikona, otvoriList, potvrda, poruka, zatvoriList } from './zajednicko.js';
 
 const RAZLOG = { pecati: 'Za punu karticu', preporuka: 'Jer je drugar došao po tvojoj preporuci', drugar: 'Dobrodošlica uz kod drugara' };
 export const kuponTekst = (k) => (k.popust === 100 ? 'Besplatno' : `${k.popust}% popusta`);
+
+/** Kartica sa pečatima. Poslednji krug je besplatno šišanje. */
+export const pecati = (skupljeno, ukupno) => `
+  <div class="pecati" aria-hidden="true">
+    ${Array.from({ length: ukupno }, (_, i) => `<span class="${i < skupljeno ? 'pun' : ''}">${i < skupljeno ? ikona('zakazi') : i + 1}</span>`).join('')}
+    <span class="gratis"><b>gratis</b></span>
+  </div>`;
 
 let mojKod;
 
@@ -15,13 +22,9 @@ export async function ekran({ salon }) {
   const jos = p.pecata - n.pecata;
 
   return `
-    <h1>Nagrade</h1>
+    <h1>${jos === 1 ? 'Još jedna poseta do besplatnog šišanja' : `Još ${jos} do besplatnog šišanja`}</h1>
     <section class="kartica" aria-label="Kartica: ${n.pecata} od ${p.pecata} poseta">
-      <h2>${jos === 1 ? 'Još jedna poseta do besplatnog šišanja' : `Još ${jos} do besplatnog šišanja`}</h2>
-      <div class="zupci" aria-hidden="true">
-        ${Array.from({ length: p.pecata }, (_, i) => `<span class="${i < n.pecata ? 'pun' : ''}">${i + 1}</span>`).join('')}
-        <span class="gratis">gratis</span>
-      </div>
+      ${pecati(n.pecata, p.pecata)}
       <p>Poseta se upisuje oko dva sata posle termina. Otkazani i propušteni termini se ne računaju.</p>
     </section>
 

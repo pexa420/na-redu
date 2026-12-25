@@ -2,8 +2,9 @@ import { api, nalog, sacuvajNalog } from './api.js';
 import * as frizer from './frizer.js';
 import * as klijent from './klijent.js';
 import * as nagrade from './nagrade.js';
+import { pocetna, ulazi } from './pocetna.js';
 import * as telefon from './telefon.js';
-import { G, esc, ikona, poruka, zatvoriList } from './zajednicko.js';
+import { esc, ikona, otvoriList, poruka, zatvoriList } from './zajednicko.js';
 
 const ekran = document.getElementById('ekran');
 const traka = document.getElementById('traka');
@@ -38,13 +39,14 @@ async function crtaj({ sveze = false } = {}) {
       history.replaceState(null, '', `#/${POCETNI[u]}`);
       put = delovi();
     }
-    const html = u ? await EKRANI[u][put[0]]({ salon, nalog, delovi: put, sveze }) : dobrodoslica();
+    const html = u ? await EKRANI[u][put[0]]({ salon, nalog, delovi: put, sveze }) : await pocetna({ salon, nalog });
     if (redni !== crtanje) return; // u međuvremenu je otvoren drugi ekran
 
     const nova = `${u}${location.hash}`;
     const pomak = ekran.querySelector('.dani')?.scrollLeft;
     ekran.innerHTML = html;
-    ekran.className = nova === prethodna ? '' : 'ulaz';
+    ekran.className = `${u ? '' : 'pocetna'} ${nova === prethodna ? '' : 'ulaz'}`;
+    document.body.classList.toggle('unutra', !!u);
     const dani = ekran.querySelector('.dani');
     if (dani && nova === prethodna) dani.scrollLeft = pomak ?? 0;
     else dani?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -59,6 +61,7 @@ async function crtaj({ sveze = false } = {}) {
     if (g.kod === 401) return crtaj(); // prijava je istekla, a api() ju je već obrisao
     if (sveze && ekran.innerHTML) return poruka(g.message);
     traka.hidden = true;
+    ekran.className = '';
     prethodna = null;
     ekran.innerHTML = `<section class="prazno"><h1>Nije uspelo</h1><p>${esc(g.message)}</p>
       <button class="dugme" data-akcija="ponovo">Probaj ponovo</button></section>`;
@@ -66,27 +69,14 @@ async function crtaj({ sveze = false } = {}) {
   }
 }
 
-const dobrodoslica = () => `
-  <section class="dobrodoslica sisanje">
-    <h1>Dođi kad si na redu.</h1>
-    <p>${esc(salon.naziv)}, ${esc(salon.adresa)}</p>
-    ${nalog.klijent ? '<button class="dugme" data-akcija="uloga-klijent">Nastavi kao klijent</button>' : `
-      <button class="dugme google" data-akcija="google">${G}Nastavi preko Google-a</button>
-      ${salon.mejl ? '<button class="dugme tiho" data-akcija="mejl">Nastavi mejlom</button>' : ''}`}
-    <div class="sporedno">
-      ${salon.probni && !nalog.klijent ? '<button class="malo" data-akcija="gost">Razgledaj kao gost</button>' : ''}
-      <button class="malo" data-akcija="uloga-frizer">Ulaz za frizere</button>
-      <a class="malo" href="privatnost.html">Privatnost</a>
-    </div>
-    ${salon.probni ? '<p class="napomena">Ovo je probni salon, ništa nije stvarno.</p>' : ''}
-  </section>`;
-
 function udji(kao) {
   nalog.uloga = kao;
   sacuvajNalog();
   if (kao === 'klijent') telefon.prijavi(); // nova prijava ima novu sesiju, pa server mora ponovo da čuje za telefon
   if (list.open) zatvoriList();
-  idi(`#/${POCETNI[kao]}`);
+  const kuda = kao === 'klijent' && sessionStorage.getItem('kuda');
+  sessionStorage.removeItem('kuda');
+  idi(kuda || `#/${POCETNI[kao]}`);
 }
 
 async function prijaviGoogle(potvrda) {
@@ -104,6 +94,14 @@ const opsteAkcije = {
   ponovo: () => crtaj({ sveze: true }),
   idi: ({ kuda }) => { zatvoriList(); idi(kuda); },
   'uloga-klijent': () => udji('klijent'),
+  // Ko još nije prijavljen prvo se prijavi, pa stiže tamo gde je krenuo. Pamti se u sesiji jer Google otvara svoju stranicu.
+  'zakazi-odavde': ({ kuda }) => {
+    if (uloga() === 'klijent') return idi(kuda);
+    sessionStorage.setItem('kuda', kuda);
+    if (nalog.klijent) return udji('klijent');
+    otvoriList(`<h2 id="list-naslov">Još samo prijava</h2><p>Da frizer zna ko dolazi, a ti da vidiš i otkažeš svoj termin.</p>${ulazi(salon)}`);
+  },
+  skok: ({ kuda }) => document.getElementById(kuda).scrollIntoView(),
   mejl: nagrade.otvoriPrijavu,
   google: async () => {
     const potvrda = await telefon.google(salon.google);
@@ -196,7 +194,7 @@ setInterval(osveziTiho, 30000);
 /** Roleta stoji dok se podaci ne učitaju, pa se podigne. Kratko se vidi i kad je sve odmah spremno. */
 async function podigniRoletu() {
   const roleta = document.getElementById('roleta');
-  await new Promise((r) => setTimeout(r, 1500 - performance.now()));
+  await new Promise((r) => setTimeout(r, 1200 - performance.now()));
   roleta.classList.add('gore');
   setTimeout(() => roleta.remove(), 1000);
 }
