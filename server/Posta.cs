@@ -5,7 +5,7 @@ public interface IPosta
     bool Radi { get; }
 
     /// <summary>Vraća false kad mejl nije primljen za slanje. Nikad ne baca grešku.</summary>
-    Task<bool> Posalji(string adresa, string naslov, string tekst);
+    Task<bool> Posalji(string adresa, string naslov, string tekst, string html);
 }
 
 /// <summary>
@@ -16,7 +16,7 @@ public class BezPoste(bool konzola, ILogger<BezPoste> log) : IPosta
 {
     public bool Radi => konzola;
 
-    public Task<bool> Posalji(string adresa, string naslov, string tekst)
+    public Task<bool> Posalji(string adresa, string naslov, string tekst, string html)
     {
         if (konzola) log.LogWarning("Mejl za {Adresa}: {Naslov}\n{Tekst}", adresa, naslov, tekst);
         return Task.FromResult(konzola);
@@ -30,7 +30,7 @@ public class BrevoPosta(string kljuc, string posiljalac, Salon salon, ILogger<Br
 
     public bool Radi => true;
 
-    public async Task<bool> Posalji(string adresa, string naslov, string tekst)
+    public async Task<bool> Posalji(string adresa, string naslov, string tekst, string html)
     {
         try
         {
@@ -41,6 +41,8 @@ public class BrevoPosta(string kljuc, string posiljalac, Salon salon, ILogger<Br
                     sender = new { name = salon.Naziv, email = posiljalac },
                     to = new[] { new { email = adresa } },
                     subject = naslov,
+                    htmlContent = html,
+                    // Za programe koji ne prikazuju HTML.
                     textContent = $"{tekst}\n\n{salon.Naziv}\n{salon.Adresa}",
                 }),
             };

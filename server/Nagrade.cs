@@ -6,7 +6,7 @@ namespace NaRedu;
 /// Pečati i kuponi. Termin se računa tek kad se stvarno desi: prošao je, niko ga nije otkazao
 /// i frizer nije označio da klijent nije došao.
 /// </summary>
-public class Nagrade(Baza baza, Salon salon, TimeProvider sat, Obavestavanje javi)
+public class Nagrade(Baza baza, Salon salon, TimeProvider sat, Obavestavanje javi, Mejl mejl)
 {
     /// <summary>Toliko posle kraja termina frizer može da označi da klijent nije došao.</summary>
     public const int RokZaNedolazak = 120;
@@ -27,7 +27,7 @@ public class Nagrade(Baza baza, Salon salon, TimeProvider sat, Obavestavanje jav
 
     async Task ObracunajTermin(int id)
     {
-        var poruke = new List<(int KlijentId, string Naslov, string Tekst)>();
+        var poruke = new List<(int KlijentId, string Glavno, string Naslov, string Tekst)>();
         await using (var tx = await baza.Database.BeginTransactionAsync())
         {
             // Samo prvi poziv menja red, pa isti termin ne može da donese dva pečata.
@@ -44,20 +44,22 @@ public class Nagrade(Baza baza, Salon salon, TimeProvider sat, Obavestavanje jav
                 if (pecata % n.Pecata == 0)
                 {
                     Dodaj(t.KlijentId, $"pecati:{t.KlijentId}:{pecata / n.Pecata}", 100);
-                    poruke.Add((t.KlijentId, "Imaš besplatno šišanje", "Kartica je puna! Kupon te čeka u aplikaciji i možeš da ga iskoristiš pri sledećem zakazivanju."));
+                    poruke.Add((t.KlijentId, "Gratis", "Imaš besplatno šišanje", "Kartica je puna! Kupon te čeka u aplikaciji i možeš da ga iskoristiš pri sledećem zakazivanju."));
                 }
             }
 
             if (t.Klijent!.DoveoId is { } doveo && !await baza.Kuponi.AnyAsync(k => k.Izvor == $"preporuka:{t.KlijentId}"))
             {
                 Dodaj(doveo, $"preporuka:{t.KlijentId}", n.PreporukaPopust);
-                poruke.Add((doveo, $"Imaš {n.PreporukaPopust}% popusta", $"{t.Klijent.Ime} je na šišanju po tvojoj preporuci. Kupon od {n.PreporukaPopust}% te čeka u aplikaciji."));
+                poruke.Add((doveo, $"{n.PreporukaPopust}%", $"Imaš {n.PreporukaPopust}% popusta", $"{t.Klijent.Ime} je na šišanju po tvojoj preporuci. Kupon od {n.PreporukaPopust}% te čeka u aplikaciji."));
             }
             await baza.SaveChangesAsync();
             await tx.CommitAsync();
         }
         foreach (var p in poruke)
-            await javi.Klijentu(p.KlijentId, p.Naslov, p.Tekst, new() { ["tip"] = "nagrada", ["terminId"] = "0" });
+            await javi.Klijentu(p.KlijentId, p.Naslov, p.Tekst, mejl.Html(new Pismo("Nagrada za tebe", p.Glavno, p.Naslov, p.Tekst,
+                [("Važi za", salon.NadjiUslugu(salon.Nagrade.Usluga)!.Naziv)], Dugme: "Iskoristi kupon", Kuda: "/#/nagrade")),
+                new() { ["tip"] = "nagrada", ["terminId"] = "0" });
     }
 
     void Dodaj(int klijentId, string izvor, int popust) =>
@@ -85,11 +87,11 @@ public class ObracunPosao(IServiceScopeFactory opsezi, ILogger<ObracunPosao> log
 /// <summary>Isto obaveštenje šalje na sve klijentove telefone i na mejl.</summary>
 public class Obavestavanje(Baza baza, IPush push, IPosta posta)
 {
-    public async Task Klijentu(int klijentId, string naslov, string tekst, Dictionary<string, string>? zaTelefon)
+    public async Task Klijentu(int klijentId, string naslov, string tekst, string html, Dictionary<string, string>? zaTelefon)
     {
         // shortcut: mejl se šalje u pozadini bez ponavljanja, dodati red u bazi ako neki salon počne da se oslanja na mejlove.
         if (await baza.Klijenti.Where(k => k.Id == klijentId).Select(k => k.Email).FirstOrDefaultAsync() is { } adresa)
-            _ = posta.Posalji(adresa, naslov, tekst);
+            _ = posta.Posalji(adresa, naslov, tekst, html);
         if (zaTelefon is null) return;
 
         zaTelefon["naslov"] = naslov;

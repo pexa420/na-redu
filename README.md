@@ -91,6 +91,7 @@ adb reverse tcp:8830 tcp:8830
 | `DATABASE_URL` | Postgres adresa; bez nje se koristi SQLite |
 | `FIREBASE_KLJUC` | sadržaj JSON ključa Firebase servisnog naloga; bez njega nema push obaveštenja |
 | `BREVO_KLJUC`, `POSTA_OD` | API ključ servisa Brevo i potvrđena adresa pošiljaoca; bez njih nema prijave mejlom |
+| `RENDER_EXTERNAL_URL` | adresa sajta za dugme u mejlovima; Render je upisuje sam |
 | `GOOGLE_KLIJENT` | javna oznaka (*Client ID* tipa *Web application*) iz Google Cloud konzole; bez nje dugme javlja da prijava nije podešena |
 | `POSTA=konzola` | samo za rad na računaru: mejlovi se ispisuju u konzoli |
 | `LOZINKA_MARKO`, `LOZINKA_JELENA`... | lozinka za svakog frizera kad `DEMO` nije uključen |

@@ -80,6 +80,17 @@ public static class Vreme
 
     static readonly string[] Dani = ["nedelja", "ponedeljak", "utorak", "sreda", "četvrtak", "petak", "subota"];
 
+    public static readonly System.Globalization.CultureInfo Srpski = new("sr-Latn-RS");
+
+    static readonly string[] Meseci = ["januar", "februar", "mart", "april", "maj", "jun", "jul", "avgust", "septembar", "oktobar", "novembar", "decembar"];
+
+    /// <summary>Na primer „Sreda, 30. decembar“.</summary>
+    public static string Datum(DateOnly dan)
+    {
+        var ime = Dani[(int)dan.DayOfWeek];
+        return $"{char.ToUpperInvariant(ime[0])}{ime[1..]}, {dan.Day}. {Meseci[dan.Month - 1]}";
+    }
+
     public static string Tekst(DateOnly dan, int minut) =>
         $"{Dani[(int)dan.DayOfWeek]} {dan.Day}. {dan.Month}. u {Tekst(minut)}";
 }

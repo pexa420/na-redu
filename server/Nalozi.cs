@@ -8,7 +8,7 @@ namespace NaRedu;
 /// <summary>
 /// Prijava bez lozinke: ko može da pročita kod iz mejla, ili mu Google potvrdi istu adresu, taj je vlasnik naloga.
 /// </summary>
-public class Nalozi(Baza baza, Salon salon, TimeProvider sat, IPosta posta, IGoogle google)
+public class Nalozi(Baza baza, Salon salon, TimeProvider sat, IPosta posta, IGoogle google, Mejl mejl)
 {
     const int NajvisePokusaja = 5;
     static readonly TimeSpan KodVazi = TimeSpan.FromMinutes(10);
@@ -29,7 +29,9 @@ public class Nalozi(Baza baza, Salon salon, TimeProvider sat, IPosta posta, IGoo
         try { await baza.SaveChangesAsync(); }
         catch (DbUpdateException e) when (Baza.VecPostoji(e)) { throw new Odbijeno(429, "Kod je upravo poslat."); }
 
-        if (!await posta.Posalji(adresa, $"{kod} je tvoj kod za prijavu", $"Kod za prijavu: {kod}\n\nVaži 10 minuta. Ako ga nisi tražio/la, slobodno zanemari ovaj mejl."))
+        const string napomena = "Ako ga nisi tražio/la, slobodno zanemari ovaj mejl.";
+        if (!await posta.Posalji(adresa, $"{kod} je tvoj kod za prijavu", $"Kod za prijavu: {kod}\n\nVaži 10 minuta. {napomena}",
+                mejl.Html(new Pismo("Tvoj kod za prijavu", kod, "Važi 10 minuta", napomena, []))))
         {
             await baza.Kodovi.Where(k => k.Email == adresa).ExecuteDeleteAsync();
             throw new Odbijeno(502, "Mejl trenutno ne može da se pošalje. Probaj ponovo kasnije.");

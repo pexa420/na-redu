@@ -13,6 +13,8 @@ var salon = Salon.Ucitaj(Path.Combine(AppContext.BaseDirectory, "salon.json"));
 var probni = cfg["DEMO"] == "1";
 
 builder.Services.AddSingleton(salon);
+// Render sam upisuje adresu sajta. Bez nje mejlovi nemaju dugme.
+builder.Services.AddSingleton(new Mejl(salon, builder.Configuration["RENDER_EXTERNAL_URL"]));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<Demo>();
 builder.Services.AddScoped<Zakazivanje>();

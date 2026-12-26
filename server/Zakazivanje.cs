@@ -9,7 +9,7 @@ public class Odbijeno(int kod, string poruka) : Exception(poruka)
 }
 
 /// <summary>Sva pravila o terminima na jednom mestu.</summary>
-public class Zakazivanje(Baza baza, Salon salon, TimeProvider sat, Obavestavanje javi)
+public class Zakazivanje(Baza baza, Salon salon, TimeProvider sat, Obavestavanje javi, Mejl mejl)
 {
     const string Zauzet = "Taj termin je upravo zauzet. Izaberi drugi.";
 
@@ -70,7 +70,8 @@ public class Zakazivanje(Baza baza, Salon salon, TimeProvider sat, Obavestavanje
         await tx.CommitAsync();
 
         await javi.Klijentu(klijentId, "Termin je zakazan",
-            $"{usluga.Naziv}, {frizer.Ime}: {Vreme.Tekst(dan, minut)}. Cena: {termin.Cena} din.", zaTelefon: null);
+            $"{usluga.Naziv}, {frizer.Ime}: {Vreme.Tekst(dan, minut)}. Cena: {termin.Cena} din.",
+            mejl.Termin("Termin je zakazan", "Vidimo se! Ako ne možeš da dođeš, otkaži na vreme, da mesto dobije neko drugi.", termin, dan, minut), zaTelefon: null);
         return termin;
     }
 
@@ -107,7 +108,9 @@ public class Zakazivanje(Baza baza, Salon salon, TimeProvider sat, Obavestavanje
         await tx.CommitAsync();
 
         await Javi(termin.KlijentId, "pomeren", terminId, dan, minut, "Termin je pomeren",
-            $"{salon.NadjiUslugu(termin.UslugaId)?.Naziv}: bilo {Vreme.Tekst(termin.Dan, termin.Minut)}, sada {Vreme.Tekst(dan, minut)}.");
+            $"{salon.NadjiUslugu(termin.UslugaId)?.Naziv}: bilo {Vreme.Tekst(termin.Dan, termin.Minut)}, sada {Vreme.Tekst(dan, minut)}.",
+            mejl.Termin("Termin je pomeren", "Frizer je pomerio tvoj termin. Ako ti novo vreme ne odgovara, otkaži ga i izaberi drugo.",
+                termin, dan, minut, bilo: Vreme.Tekst(termin.Dan, termin.Minut)));
     }
 
     public async Task OtkaziKaoFrizer(string frizerId, int terminId)
@@ -115,7 +118,8 @@ public class Zakazivanje(Baza baza, Salon salon, TimeProvider sat, Obavestavanje
         var termin = await NadjiZaFrizera(frizerId, terminId);
         await Otkazi(terminId, Status.OtkazaoFrizer);
         await Javi(termin.KlijentId, "otkazan", terminId, termin.Dan, termin.Minut, "Termin je otkazan",
-            $"{salon.NadjiUslugu(termin.UslugaId)?.Naziv}, {Vreme.Tekst(termin.Dan, termin.Minut)}. Otvori aplikaciju i izaberi novi.");
+            $"{salon.NadjiUslugu(termin.UslugaId)?.Naziv}, {Vreme.Tekst(termin.Dan, termin.Minut)}. Otvori aplikaciju i izaberi novi.",
+            mejl.Termin("Frizer je otkazao termin", "Žao nam je zbog promene. Izaberi novo vreme koje ti odgovara.", termin, termin.Dan, termin.Minut, otkazan: true));
     }
 
     public async Task OtkaziKaoKlijent(int klijentId, int terminId)
@@ -125,7 +129,8 @@ public class Zakazivanje(Baza baza, Salon salon, TimeProvider sat, Obavestavanje
         ProveriDaNijeProsao(termin);
         await Otkazi(terminId, Status.OtkazaoKlijent);
         await javi.Klijentu(klijentId, "Otkazan je tvoj termin",
-            $"{salon.NadjiUslugu(termin.UslugaId)?.Naziv}, {Vreme.Tekst(termin.Dan, termin.Minut)}.", zaTelefon: null);
+            $"{salon.NadjiUslugu(termin.UslugaId)?.Naziv}, {Vreme.Tekst(termin.Dan, termin.Minut)}.",
+            mejl.Termin("Tvoj termin je otkazan", "Mesto je ponovo slobodno. Kad ti zatreba, izaberi novo vreme.", termin, termin.Dan, termin.Minut, otkazan: true), zaTelefon: null);
     }
 
     /// <summary>Klijent nije došao: termin ne donosi nagrade, a kupon je potrošen.</summary>
@@ -230,8 +235,8 @@ public class Zakazivanje(Baza baza, Salon salon, TimeProvider sat, Obavestavanje
         await tx.CommitAsync();
     }
 
-    Task Javi(int klijentId, string tip, int terminId, DateOnly dan, int minut, string naslov, string tekst) =>
-        javi.Klijentu(klijentId, naslov, tekst, new()
+    Task Javi(int klijentId, string tip, int terminId, DateOnly dan, int minut, string naslov, string tekst, string html) =>
+        javi.Klijentu(klijentId, naslov, tekst, html, new()
         {
             ["tip"] = tip,
             ["terminId"] = terminId.ToString(),

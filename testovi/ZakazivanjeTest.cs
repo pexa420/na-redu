@@ -32,11 +32,11 @@ class LazniPush : IPush
 
 class LaznaPosta : IPosta
 {
-    public readonly ConcurrentQueue<(string Adresa, string Naslov, string Tekst)> Poslato = new();
+    public readonly ConcurrentQueue<(string Adresa, string Naslov, string Tekst, string Html)> Poslato = new();
     public bool Radi => true;
-    public Task<bool> Posalji(string adresa, string naslov, string tekst)
+    public Task<bool> Posalji(string adresa, string naslov, string tekst, string html)
     {
-        Poslato.Enqueue((adresa, naslov, tekst));
+        Poslato.Enqueue((adresa, naslov, tekst, html));
         return Task.FromResult(true);
     }
     public string Kod(string adresa) => Poslato.Last(m => m.Adresa == adresa.Trim().ToLowerInvariant() && m.Naslov.Contains("kod za prijavu")).Naslov[..6];
@@ -71,6 +71,7 @@ class Server : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder b)
     {
         b.UseSetting("DEMO", demo);
+        b.UseSetting("RENDER_EXTERNAL_URL", "https://salon.primer.rs");
         b.UseSetting("SQLITE", fajl + ";Pooling=False");
         b.UseSetting("DATABASE_URL", postgres);
         b.UseSetting("PRIJAVA_U_MINUTU", "1000");

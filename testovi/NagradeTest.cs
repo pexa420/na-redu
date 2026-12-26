@@ -148,6 +148,21 @@ public class NaloziTest : Osnova
         (await f.PostAsync($"/api/raspored/termini/{id}/otkazi", null)).EnsureSuccessStatusCode();
         Assert.Equal(["Termin je zakazan", "Termin je pomeren", "Termin je otkazan"],
             server.Posta.Poslato.Where(m => m.Adresa == "pera@primer.rs").Skip(1).Select(m => m.Naslov));
+
+        string Html(string naslov) => server.Posta.Poslato.Single(m => m.Naslov == naslov).Html;
+        Assert.Contains("https://salon.primer.rs/#/termini", Html("Termin je zakazan"));
+        Assert.Contains("1.200 din", Html("Termin je zakazan"));
+        Assert.Contains("11:00</div>", Html("Termin je pomeren"));
+        Assert.Contains("u 10:00</td>", Html("Termin je pomeren"));
+        Assert.Contains("line-through", Html("Termin je otkazan"));
+    }
+
+    [Fact]
+    public void Ime_u_mejlu_ne_moze_da_ubaci_html()
+    {
+        var salon = Salon.Ucitaj(Path.Combine(AppContext.BaseDirectory, "salon.json"));
+        var html = new Mejl(salon, null).Html(new Pismo("Nagrada", "50%", "Popust", "<a href='http://zlo.rs'>Pera</a> je na šišanju.", []));
+        Assert.DoesNotContain("<a ", html);
     }
 
     [Fact]
